@@ -2637,7 +2637,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Görev görünümü", "Task view"),
     ("Üst çubuk: sanal masaüstleri", "Top bar: virtual desktops"),
     ("Yeni masaüstü", "New desktop"),
-    ("Masaüstü", "Desktop"),
     ("Üst çubuk: görev görünümü", "Top bar: task view"),
     ("Üst çubuk: bildirimler", "Top bar: notifications"),
     ("Üst çubuk: hızlı ayarlar", "Top bar: quick settings"),
