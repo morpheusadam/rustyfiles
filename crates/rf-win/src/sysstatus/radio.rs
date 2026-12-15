@@ -84,6 +84,45 @@ pub fn set(kind: Kind, on: bool) {
     }
 }
 
+/// Airplane mode as the Control Center shows it: no radio of the machine is on. `None` when it has none. Blocks (an MTA thread).
+pub fn airplane_read_once() -> Option<bool> {
+    init_mta();
+    let radios: Vec<Radio> = Radio::GetRadiosAsync().ok()?.join().ok()?.into_iter().collect();
+    if radios.is_empty() {
+        return None;
+    }
+    Some(!radios.iter().any(|r| r.State().ok() == Some(RadioState::On)))
+}
+
+/// Puts every radio off (airplane on) or back on, one by one; a radio a hardware switch holds is left alone. Blocks.
+pub fn airplane_set_blocking(on: bool) -> Result<(), String> {
+    let access = Radio::RequestAccessAsync().and_then(|op| op.join()).map_err(|e| e.to_string())?;
+    if access != RadioAccessStatus::Allowed {
+        return Err(format!("access to the radios: Windows said no ({})", access.0));
+    }
+    let radios: Vec<Radio> = Radio::GetRadiosAsync().and_then(|op| op.join()).map_err(|e| e.to_string())?.into_iter().collect();
+    for r in radios {
+        if r.State().ok() == Some(RadioState::Disabled) {
+            continue;
+        }
+        let _ = r.SetStateAsync(if on { RadioState::Off } else { RadioState::On }).and_then(|op| op.join());
+    }
+    Ok(())
+}
+
+/// The user pressed Airplane: switches on a thread of its own.
+pub fn airplane_set(on: bool) {
+    let spawned = std::thread::Builder::new().name("rf-airplane".into()).spawn(move || {
+        init_mta();
+        if let Err(e) = airplane_set_blocking(on) {
+            log::warn!("radio: airplane {} failed: {e}", if on { "on" } else { "off" });
+        }
+    });
+    if let Err(e) = spawned {
+        log::warn!("radio: the thread did not start: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

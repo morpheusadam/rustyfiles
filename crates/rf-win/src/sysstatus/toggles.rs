@@ -163,6 +163,44 @@ pub fn set_power_mode(mode: PowerMode) -> bool {
     code == 0
 }
 
+// ------------------------------------------------------------------ do not disturb, location
+
+const TOASTS: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
+const LOCATION: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location";
+
+/// Whether Windows' notification banners are held back (the "Notifications" switch of Settings, which is what quiet hours turn
+/// off for the user). No value: banners are on.
+pub fn is_dnd() -> bool {
+    windows_registry::CURRENT_USER.open(TOASTS).ok().and_then(|k| k.get_u32("ToastEnabled").ok()) == Some(0)
+}
+
+/// Holds the banners back or lets them through. A write of one number; no thread needed.
+pub fn set_dnd(on: bool) {
+    let Ok(key) = windows_registry::CURRENT_USER.create(TOASTS) else {
+        log::warn!("dnd: the key could not be opened");
+        return;
+    };
+    if let Err(e) = key.set_u32("ToastEnabled", u32::from(!on)) {
+        log::warn!("dnd: ToastEnabled was not written: {e}");
+    }
+}
+
+/// Whether this user lets programs use the location (Settings, Privacy, Location). No value: it is allowed.
+pub fn location_allowed() -> bool {
+    windows_registry::CURRENT_USER.open(LOCATION).ok().and_then(|k| k.get_string("Value").ok()).is_none_or(|v| !v.eq_ignore_ascii_case("Deny"))
+}
+
+/// Allows or denies the location for this user. The machine-wide switch (needs admin) is left to Settings.
+pub fn set_location_allowed(allow: bool) {
+    let Ok(key) = windows_registry::CURRENT_USER.create(LOCATION) else {
+        log::warn!("location: the key could not be opened");
+        return;
+    };
+    if let Err(e) = key.set_string("Value", if allow { "Allow" } else { "Deny" }) {
+        log::warn!("location: Value was not written: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
