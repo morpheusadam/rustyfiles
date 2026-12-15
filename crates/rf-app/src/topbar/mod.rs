@@ -23,6 +23,8 @@ mod cc_widgets;
 mod config;
 mod extra;
 mod jalali;
+mod power_panel;
+mod premium;
 mod prefs;
 mod template;
 mod sys;
@@ -284,6 +286,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             if stop.get() {
                 for b in &bars {
+                    premium::release(b.hwnd);
                     rf_win::topbar::release(b.hwnd);
                 }
                 cx.update(|cx| cx.quit());
@@ -307,6 +310,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 bars.retain(|b| {
                     let keep = want.iter().any(|m| m.name == b.name);
                     if !keep {
+                        premium::release(b.hwnd);
                         rf_win::topbar::release(b.hwnd);
                         let handle = b.handle;
                         cx.update(|cx| {
@@ -353,6 +357,14 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                     }
                 }
             }
+            // premium glass: attached or put away per bar, then the view is told whether glass really runs behind it
+            let mut glass_live = false;
+            for b in &bars {
+                if let Some(m) = want.iter().find(|m| m.name == b.name) {
+                    glass_live |= premium::sync(b.hwnd, m.rect.2 - m.rect.0, m.scale, &cfg, !b.hidden.get());
+                }
+            }
+            view::set_premium(cfg.premium, glass_live);
             // every 30 s while the Control Center is shut, the working set goes back to the system (the toolkit and the panel's
             // pages that were touched at the last opening stay resident otherwise)
             if n % 30 == 0 && !cx.update(|cx| cc_panel::is_open(cx)) {

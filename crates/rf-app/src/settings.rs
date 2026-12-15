@@ -1797,6 +1797,9 @@ pub struct Settings {
     pub topbar_hide_fullscreen: bool,
     /// Android style slide panels (the bar's panels slide in from the edge). Off by default; the Top bar page's switch.
     pub topbar_slide_panels: bool,
+    /// Premium glass for the top bar: the engine's frosted glass behind it, glass chips, accent hover glow, a fade in at start. On by
+    /// default (Hesam asked for it); off keeps the lean look.
+    pub topbar_premium_glass: bool,
     /// The Control Center's look: 0 iOS glass, 1 Material, 2 Rice (`topbar/cc_theme.rs`).
     pub cc_theme: u8,
     /// The Control Center's tiles and widgets in order, as `t:<tile>` and `w:<widget>` (`topbar/cc_layout.rs`). Empty: the default set.
@@ -2383,6 +2386,7 @@ impl Default for Settings {
             topbar_all_monitors: false,
             topbar_hide_fullscreen: true,
             topbar_slide_panels: false,
+            topbar_premium_glass: true,
             cc_theme: 0,
             cc_layout: Vec::new(),
             cc_hold_ms: 600,
@@ -2399,17 +2403,17 @@ impl Default for Settings {
             topbar_w_cpu: 31,
             topbar_w_ram: 32,
             topbar_w_net: 33,
-            topbar_w_lang: 34,
-            topbar_w_battery: 35,
-            topbar_w_notify: 0,
-            topbar_w_quick: 0,
+            topbar_w_lang: 35,
+            topbar_w_battery: 36,
+            topbar_w_notify: 37,
+            topbar_w_quick: 38,
             topbar_w_lock: 0,
             topbar_w_power: 0,
             topbar_w_taskview: 0,
             topbar_w_desktops: 11,
             topbar_w_media: 0,
             topbar_w_volume: 0,
-            topbar_w_wifi: 0,
+            topbar_w_wifi: 34,
             topbar_w_bluetooth: 0,
             topbar_w_app: 0,
             topbar_w_user: 0,

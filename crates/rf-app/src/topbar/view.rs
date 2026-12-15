@@ -10,7 +10,9 @@ use super::template::{self, Template};
 use crate::dock::look::{self, Tint};
 use crate::settings::Settings;
 use crate::t;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct TopBar {
@@ -34,6 +36,23 @@ pub struct TopBar {
 
 /// Set when edit mode wrote the settings; the bar's timer then reads them again.
 static SAVED: AtomicBool = AtomicBool::new(false);
+/// Premium glass is on, and the engine's glass really runs behind the bar (set by the bar's timer, read while drawing).
+static PREMIUM: AtomicBool = AtomicBool::new(false);
+static GLASS_LIVE: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn set_premium(on: bool, glass: bool) {
+    PREMIUM.store(on, Ordering::Relaxed);
+    GLASS_LIVE.store(on && glass, Ordering::Relaxed);
+}
+
+fn premium() -> bool {
+    PREMIUM.load(Ordering::Relaxed)
+}
+
+/// What a hovered button gets: the accent's glow in premium glass, else the usual wash.
+fn hover_bg(dark: bool) -> Hsla {
+    if premium() { Tint::new(template::ACCENT, template::PREMIUM_HOVER_GLOW).hsla() } else { look::hover_fill(dark).hsla() }
+}
 
 /// Another module of the bar wrote the settings (the Control Center's layout); the bar reads them again.
 pub(super) fn mark_saved() {
@@ -70,6 +89,24 @@ impl Edit {
         list.insert(at, w);
     }
 
+    /// A drop on the chip `target` of `zone`. The chip lands where the one under the pointer was: before it when it comes from the right
+    /// or from another zone, after it when it comes from the left of the same zone (it takes the place of its neighbour, which is what the
+    /// hand expects; "before" would make a step to the right do nothing). A drop on itself changes nothing (a plain `place` sent it to the end).
+    pub fn drop_on(&mut self, w: Widget, zone: usize, target: Widget) {
+        if w == target {
+            return;
+        }
+        let list = &self.zones[zone];
+        let (from, to) = (list.iter().position(|x| *x == w), list.iter().position(|x| *x == target));
+        let rightwards = matches!((from, to), (Some(f), Some(t)) if f < t);
+        for z in &mut self.zones {
+            z.retain(|x| *x != w);
+        }
+        let list = &mut self.zones[zone];
+        let at = list.iter().position(|x| *x == target).map_or(list.len(), |p| if rightwards { p + 1 } else { p });
+        list.insert(at, w);
+    }
+
     pub fn plan(&self) -> Plan {
         Plan { left: self.zones[0].clone(), middle: self.zones[1].clone(), right: self.zones[2].clone() }
     }
@@ -91,8 +128,52 @@ impl Edit {
 struct WDrag(Widget);
 
 impl Render for WDrag {
+    /// The ghost under the pointer: the reading's own icon on an accent chip, so it is clear what is being carried.
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size(px(18.)).rounded(px(9.)).bg(Tint::new(template::ACCENT, 0.8).hsla())
+        div()
+            .size(px(CHIP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.))
+            .bg(Tint::new(template::ACCENT, 0.85).hsla())
+            .text_color(Tint::new(0x101216, 1.0).hsla())
+            .font_family(crate::icons::windows_theme_font_family())
+            .text_size(px(16.))
+            .child(widget_glyph(self.0).to_string())
+    }
+}
+
+/// The button last pressed (its id, how many presses so far, when): the bounce of a bar button follows it.
+static BOUNCE: Mutex<Option<(&'static str, u32, Instant)>> = Mutex::new(None);
+const BOUNCE_MS: u64 = 220;
+
+/// The size of a reading's chip in edit mode.
+const CHIP: f32 = 30.;
+
+/// One icon per reading, none shared with another (Segoe Fluent Icons code points): edit mode and the drag ghost draw a reading by it, and
+/// the bar's own icons use the same ones.
+pub fn widget_glyph(w: Widget) -> char {
+    match w {
+        Widget::Launchers => '\u{E71D}',
+        Widget::Clock => '\u{E823}',
+        Widget::Cpu => '\u{E950}',
+        Widget::Ram => '\u{EEA0}',
+        Widget::Net => '\u{E896}',
+        Widget::Lang => '\u{E765}',
+        Widget::Notify => '\u{E91C}',
+        Widget::Quick => '\u{E9E9}',
+        Widget::Lock => '\u{E72E}',
+        Widget::Desktops => '\u{E7F4}',
+        Widget::TaskView => '\u{E7C4}',
+        Widget::Power => '\u{E7E8}',
+        Widget::Media => '\u{E8D6}',
+        Widget::Volume => '\u{E767}',
+        Widget::Wifi => '\u{E701}',
+        Widget::Bluetooth => '\u{E702}',
+        Widget::FocusApp => '\u{E737}',
+        Widget::User => '\u{E77B}',
+        Widget::Battery => '\u{E83F}',
     }
 }
 
@@ -200,7 +281,7 @@ impl TopBar {
         let d = match open {
             Some(exe) => d
                 .cursor_pointer()
-                .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                .hover(move |s| s.bg(hover_bg(dark)))
                 .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                 .on_click(move |_, _, _| config::launch(exe, &[])),
             None => d,
@@ -248,7 +329,7 @@ impl TopBar {
                     .cursor_pointer()
                     .text_size(px(self.tpl().icon))
                     .when(has_glyph, |d| d.font_family(font))
-                    .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                    .hover(move |s| s.bg(hover_bg(dark)))
                     .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                     .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(w, cx))
                     .on_click(move |_, _, _| config::launch(&cmd, &args))
@@ -256,6 +337,21 @@ impl TopBar {
             })
             .collect();
         div().flex().items_center().gap(px(4.)).children(buttons).into_any_element()
+    }
+
+    /// The glyph of a button; for a moment after the button was pressed it dips to 82 % and springs back.
+    fn bounce(&self, id: &'static str, glyph: &'static str) -> AnyElement {
+        let size = self.tpl().icon;
+        let press = BOUNCE.lock().ok().and_then(|b| *b).filter(|(i, _, at)| *i == id && at.elapsed() < Duration::from_millis(BOUNCE_MS));
+        match press {
+            Some((_, n, _)) => div()
+                .child(glyph)
+                .with_animation((id, n as usize), Animation::new(Duration::from_millis(BOUNCE_MS)).with_easing(ease_out_quint()), move |el, t| {
+                    el.text_size(px(size * (1.0 - 0.18 * (t * std::f32::consts::PI).sin())))
+                })
+                .into_any_element(),
+            None => div().child(glyph).into_any_element(),
+        }
     }
 
     /// An icon-only button for one of Windows' own surfaces; `tip` is its tooltip, `glyph` a Segoe Fluent icon.
@@ -280,11 +376,19 @@ impl TopBar {
             .text_size(px(self.tpl().icon))
             .text_color(colour.hsla())
             .font_family(crate::icons::windows_theme_font_family())
-            .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+            .hover(move |s| s.bg(hover_bg(dark)))
             .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-            .on_click(move |_, window, cx| on_click(window, cx))
-            .child(glyph);
+            .on_click(move |_, window, cx| {
+                // the press bounce runs only for the button that was pressed, and only for a moment (no timer: the next paint decides)
+                if let Ok(mut b) = BOUNCE.lock() {
+                    let n = b.as_ref().map_or(0, |x| x.1) + 1;
+                    *b = Some((id, n, Instant::now()));
+                }
+                window.refresh();
+                on_click(window, cx)
+            })
+            .child(self.bounce(id, glyph));
         self.chip(button.into_any_element(), true)
     }
 
@@ -305,7 +409,7 @@ impl TopBar {
                 .items_center()
                 .rounded(px(6.))
                 .cursor_pointer()
-                .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                .hover(move |s| s.bg(hover_bg(dark)))
                 .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                 .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{} {}", t!("Masaüstü"), i + 1)).build(w, cx))
                 .on_click(move |_, _, _| {
@@ -378,7 +482,7 @@ impl TopBar {
             Widget::Notify => self.system_button("topbar-notify", "\u{E91C}", t!("Bildirimler").to_string(), None, || {
                 rf_win::dock::triggers::notification_center();
             }),
-            Widget::Quick => self.system_button_with("topbar-quick", "\u{E713}", t!("Hızlı ayarlar").to_string(), None, |window, cx| {
+            Widget::Quick => self.system_button_with("topbar-quick", "\u{E9E9}", t!("Hızlı ayarlar").to_string(), None, |window, cx| {
                 let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
                 super::cc_panel::toggle(cx, monitor)
             }),
@@ -389,8 +493,10 @@ impl TopBar {
             Widget::TaskView => self.system_button("topbar-taskview", "\u{E7C4}", t!("Görev görünümü").to_string(), None, || {
                 rf_win::dock::triggers::send(&rf_win::dock::triggers::win_chord(Some(0x09)));
             }),
-            Widget::Power => self.system_button("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), Some(template::POWER), || {
-                rf_win::dock::triggers::power_user_menu();
+            // its own small glass panel (lock, sign out, sleep, restart, shut down) instead of the Windows power menu
+            Widget::Power => self.system_button_with("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), Some(template::POWER), |window, cx| {
+                let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
+                super::power_panel::toggle(cx, monitor)
             }),
             Widget::Media => self.media_widget()?,
             Widget::Volume => self.volume_widget()?,
@@ -440,6 +546,13 @@ impl TopBar {
         let dark = rf_win::accent::system_is_dark();
         let tpl = self.tpl();
         let line = Template::wash(dark, tpl.outline).hsla();
+        // over the engine's glass the plate only tints it; without the glass it keeps the template's own opacity
+        let live = GLASS_LIVE.load(Ordering::Relaxed);
+        let mut fill = tpl.fill_tint(dark);
+        if live {
+            fill.alpha *= template::PREMIUM_FILL_SHARE;
+        }
+        let fill = fill.hsla();
         div()
             .h(px(self.cfg.height))
             .flex()
@@ -447,25 +560,19 @@ impl TopBar {
             .px(px(tpl.pad_x))
             .gap(px(tpl.gap))
             .rounded(px(tpl.radius))
-            .bg(tpl.fill_tint(dark).hsla())
+            .bg(fill)
             .when(tpl.outline > 0.0 && tpl.margin > 0.0, |d| d.border_1().border_color(line))
             .when(tpl.outline > 0.0 && tpl.margin == 0.0, |d| d.border_b_1().border_color(line))
-            .when(tpl.shadow, |d| d.shadow_lg())
+            .when(tpl.shadow && !live, |d| d.shadow_lg())
+            .when(premium(), |d| {
+                // the soft top highlight inside the rim (mockup: inset 0 1px rgba(255,255,255,.08))
+                let r = tpl.radius.max(2.0);
+                d.relative().child(div().absolute().top(px(0.)).left(px(r)).right(px(r)).h(px(1.)).bg(Template::wash(dark, template::PREMIUM_HIGHLIGHT).hsla()))
+            })
     }
 }
 
 impl TopBar {
-    /// A reading's stand-in in edit mode when it has nothing to show right now (no battery, no layout yet).
-    fn stand_in(&self, w: Widget) -> AnyElement {
-        let glyph = match w {
-            Widget::Battery => '\u{E83F}',
-            Widget::Lang => '\u{E765}',
-            Widget::Desktops => '\u{E7C4}',
-            _ => '\u{E712}',
-        };
-        self.icon(glyph, None).into_any_element()
-    }
-
     fn small_button(&self, id: (&'static str, usize), glyph: char, on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Stateful<Div> {
         let dark = rf_win::accent::system_is_dark();
         div()
@@ -478,31 +585,38 @@ impl TopBar {
             .cursor_pointer()
             .font_family(crate::icons::windows_theme_font_family())
             .text_size(px(10.))
-            .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+            .hover(move |s| s.bg(hover_bg(dark)))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
             .child(glyph.to_string())
     }
 
     /// One reading in edit mode: dashed outline, an eye and a cross, and the whole of it a handle to drag.
     fn edit_chip(&self, w: Widget, zone: usize, cx: &mut Context<Self>) -> AnyElement {
-        let accent = Tint::new(template::ACCENT, 1.0).hsla();
         let glow = Tint::new(template::ACCENT, 0.28).hsla();
-        let face = self.widget(w).unwrap_or_else(|| self.stand_in(w));
+        let dark = rf_win::accent::system_is_dark();
         let n = w as usize;
-        let handle = div()
+        // The grip is the whole glyph box. A chip in edit mode is only an icon (not the live reading, which made every chip as wide as the
+        // reading and pushed the other zones, the tray and Done out of the bar), so that all of them fit and every one is a drop target.
+        let grip = div()
             .id(("topbar-edit-drag", n))
-            .absolute()
-            .inset_0()
-            .occlude()
+            .size(px(CHIP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
             .cursor_grab()
+            .font_family(crate::icons::windows_theme_font_family())
+            .text_size(px(15.))
+            .text_color(look::text(dark).hsla())
             .on_drag(WDrag(w), |d: &WDrag, _, _, cx| cx.new(|_| d.clone()))
             .drag_over::<WDrag>(move |s, _, _, _| s.bg(glow))
             .on_drop(cx.listener(move |this, d: &WDrag, _, cx| {
                 if let Some(e) = this.edit.as_mut() {
-                    e.place(d.0, zone, Some(w));
+                    e.drop_on(d.0, zone, w);
                 }
                 cx.notify();
-            }));
+            }))
+            .child(widget_glyph(w).to_string());
         let off = move |this: &mut Self, cx: &mut Context<Self>| {
             if let Some(e) = this.edit.as_mut() {
                 e.place(w, HIDDEN, None);
@@ -518,21 +632,19 @@ impl TopBar {
         };
         let hidden = zone == HIDDEN;
         div()
-            .relative()
             .flex()
+            .flex_none()
             .items_center()
-            .gap(px(4.))
-            .h(px(self.hit()))
-            .px(px(6.))
-            .rounded(px(6.))
-            .border_1()
+            .gap(px(2.))
+            .px(px(3.))
+            .rounded(px(8.))
+            .border(px(1.5))
             .border_dashed()
-            .border_color(accent)
+            .border_color(Tint::new(0xFFFFFF, 0.55).hsla())
             .when(hidden, |d| d.opacity(0.6))
-            .child(face)
-            .child(handle)
-            .child(self.small_button(("topbar-edit-eye", n), if hidden { '\u{E7B3}' } else { '\u{E7B3}' }, move |t, cx| if hidden { on(t, cx) } else { off(t, cx) }, cx))
-            .when(!hidden, |d| d.child(self.small_button(("topbar-edit-off", n), '\u{E711}', off, cx)))
+            .child(grip)
+            // one button: hide a shown reading (eye with a slash), show a hidden one (eye)
+            .child(self.small_button(("topbar-edit-eye", n), if hidden { '\u{E7B3}' } else { '\u{ED1A}' }, move |t, cx| if hidden { on(t, cx) } else { off(t, cx) }, cx))
             .into_any_element()
     }
 
@@ -558,7 +670,7 @@ impl TopBar {
         let chips: Vec<AnyElement> = list.into_iter().map(|w| self.edit_chip(w, zone, cx)).collect();
         let mut d = div().flex().items_center().gap(px(self.tpl().gap)).children(chips).child(self.edit_end(zone, cx));
         if zone != 1 {
-            d = d.flex_1().min_w_0().overflow_hidden();
+            d = d.flex_1().min_w_0();
         }
         d
     }
@@ -576,7 +688,7 @@ impl TopBar {
             .rounded(px(8.))
             .cursor_pointer()
             .when(accent, |d| d.bg(Tint::new(template::ACCENT, 0.9).hsla()).text_color(Tint::new(0x101216, 1.0).hsla()))
-            .when(!accent, |d| d.hover(move |s| s.bg(look::hover_fill(dark).hsla())))
+            .when(!accent, |d| d.hover(move |s| s.bg(hover_bg(dark))))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
             .child(div().font_family(crate::icons::windows_theme_font_family()).text_size(px(self.tpl().icon)).child(glyph.to_string()))
             .child(crate::i18n::t(label))
@@ -604,7 +716,23 @@ impl TopBar {
 }
 
 impl Render for TopBar {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let el = self.render_bar(window, cx);
+        if premium() {
+            // the bar fades in once when it starts (or when premium glass is switched on)
+            div()
+                .size_full()
+                .child(el)
+                .with_animation("topbar-fade-in", Animation::new(Duration::from_millis(template::PREMIUM_FADE_MS)).with_easing(ease_out_quint()), |d, t| d.opacity(t))
+                .into_any_element()
+        } else {
+            el
+        }
+    }
+}
+
+impl TopBar {
+    fn render_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         let tpl = self.tpl();
         let plan = self.cfg.plan.clone();
@@ -627,6 +755,7 @@ impl Render for TopBar {
         if self.edit.is_some() {
             let tray = div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(px(4.))
                 .child(self.icon('\u{E7B3}', None))
@@ -645,7 +774,7 @@ impl Render for TopBar {
                         .child(self.edit_zone(1, cx))
                         .child(self.edit_zone(2, cx))
                         .child(tray)
-                        .child(div().flex().items_center().gap(px(4.)).child(done).child(cancel)),
+                        .child(div().flex().flex_none().items_center().gap(px(4.)).child(done).child(cancel)),
                 )
                 .into_any_element();
         }
@@ -692,15 +821,18 @@ impl Render for TopBar {
         if tpl.islands {
             // three bars of their own: left, middle and right, with the empty ones left out
             let island = |widgets: &[Widget], grow: bool, end: bool| {
-                let side = self.side(widgets, false, false);
+                // (as in the mockup the left and right islands fill their column with their readings spread across it; the middle
+                // one is only as wide as the clock, so the clock stays in the exact centre)
+                let side = self.side(widgets, false, false).when(grow, |d| d.w_full().justify_between());
                 let mut slot = div().flex().items_center().min_w_0().when(grow, |d| d.flex_1());
                 if end {
                     slot = slot.justify_end();
                 }
-                slot.child(self.plate().child(side))
+                slot.child(self.plate().when(grow, |d| d.w_full()).child(side))
             };
             let shown = |widgets: &[Widget]| widgets.iter().any(|w| self.widget(*w).is_some());
-            root.child(if shown(&plan.left) { island(&plan.left, true, false) } else { div().flex_1() })
+            root.gap(px(8.))
+                .child(if shown(&plan.left) { island(&plan.left, true, false) } else { div().flex_1() })
                 .child(if shown(&plan.middle) { island(&plan.middle, false, false) } else { div() })
                 .child(if shown(&plan.right) { island(&plan.right, true, true) } else { div().flex_1() })
                 .into_any_element()
@@ -735,5 +867,24 @@ mod tests {
         assert_eq!(of(Widget::Clock), Some(21));
         assert_eq!(of(Widget::Ram), Some(0));
         assert_eq!(e.plan().left, vec![Widget::Cpu, Widget::Desktops]);
+    }
+
+    #[test]
+    fn a_drop_takes_the_place_of_the_chip_under_it() {
+        let plan = Plan { left: vec![Widget::Cpu, Widget::Ram, Widget::Net], middle: vec![Widget::Clock], right: vec![] };
+        let mut e = Edit::from_plan(&plan);
+        // onto itself: nothing moves (it used to go to the end)
+        e.drop_on(Widget::Cpu, 0, Widget::Cpu);
+        assert_eq!(e.zones[0], vec![Widget::Cpu, Widget::Ram, Widget::Net]);
+        // one step to the right, onto the next chip: they swap (it used to do nothing)
+        e.drop_on(Widget::Cpu, 0, Widget::Ram);
+        assert_eq!(e.zones[0], vec![Widget::Ram, Widget::Cpu, Widget::Net]);
+        // to the left: before the chip
+        e.drop_on(Widget::Net, 0, Widget::Ram);
+        assert_eq!(e.zones[0], vec![Widget::Net, Widget::Ram, Widget::Cpu]);
+        // from another zone: before the chip, and gone from where it was
+        e.drop_on(Widget::Clock, 0, Widget::Ram);
+        assert_eq!(e.zones[0], vec![Widget::Net, Widget::Clock, Widget::Ram, Widget::Cpu]);
+        assert!(e.zones[1].is_empty());
     }
 }
