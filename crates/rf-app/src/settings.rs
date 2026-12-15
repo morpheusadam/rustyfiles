@@ -1757,6 +1757,9 @@ pub struct Settings {
     pub dock_magnify: DockMagnify,
     /// Resting the pointer on a running app's icon in the dock shows a preview of its windows (on; the dock itself is opt-in). Off: nothing.
     pub dock_hover_previews: bool,
+    /// The hover preview of an app that plays media (Spotify, a browser...) also shows the track and previous / play-pause / next buttons.
+    /// On by default (Hesam asked for it), unlike most new settings.
+    pub dock_media_controls: bool,
     /// HyperIsland (notes/design/2026-12-13-hyperisland.md): the middle island grows upwards for a moment when the volume, the
     /// brightness, a headset, the charger, the keyboard language or a drive changes. Off by default (a new setting), its own switch.
     pub dock_hyperisland: bool,
@@ -1836,6 +1839,18 @@ pub struct Settings {
     pub topbar_w_taskview: u8,
     /// Where the top bar shows the virtual desktop dots: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
     pub topbar_w_desktops: u8,
+    /// Where the top bar shows the now-playing media: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_media: u8,
+    /// Where the top bar shows the volume: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_volume: u8,
+    /// Where the top bar shows the Wi-Fi / network symbol: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_wifi: u8,
+    /// Where the top bar shows the Bluetooth symbol: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_bluetooth: u8,
+    /// Where the top bar shows the name of the program in front: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_app: u8,
+    /// Where the top bar shows the user button with its power menu: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_user: u8,
     /// How big the whole dock is (small / medium / large / extra large; medium is the dock as it always was).
     pub dock_size: crate::dock::size_pref::DockSizePref,
     /// A dock on every monitor, not only the primary one (on by default; the dock itself is opt-in). The other
@@ -2345,6 +2360,7 @@ impl Default for Settings {
             dock_scroll_volume: true,
             dock_magnify: DockMagnify::Full,
             dock_hover_previews: true,
+            dock_media_controls: true,
             dock_hyperisland: false,
             dock_preview_middle_close: false,
             dock_app_menu: true,
@@ -2382,6 +2398,12 @@ impl Default for Settings {
             topbar_w_power: 0,
             topbar_w_taskview: 0,
             topbar_w_desktops: 11,
+            topbar_w_media: 0,
+            topbar_w_volume: 0,
+            topbar_w_wifi: 0,
+            topbar_w_bluetooth: 0,
+            topbar_w_app: 0,
+            topbar_w_user: 0,
             dock_size: Default::default(),
             dock_all_monitors: true,
             dock_apps_where: DockAppsWhere::All,

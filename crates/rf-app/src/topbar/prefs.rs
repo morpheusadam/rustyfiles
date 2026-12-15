@@ -24,10 +24,18 @@ pub enum Widget {
     Power,
     TaskView,
     Desktops,
+    Media,
+    Volume,
+    Wifi,
+    Bluetooth,
+    /// The program in front.
+    FocusApp,
+    /// The user button with its small power menu.
+    User,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 13] = [
+    pub const ALL: [Widget; 19] = [
         Widget::Launchers,
         Widget::Clock,
         Widget::Cpu,
@@ -41,6 +49,12 @@ impl Widget {
         Widget::Power,
         Widget::TaskView,
         Widget::Desktops,
+        Widget::Media,
+        Widget::Volume,
+        Widget::Wifi,
+        Widget::Bluetooth,
+        Widget::FocusApp,
+        Widget::User,
     ];
 
     /// Writes this reading's place into the settings (the edit mode of the bar saves with it).
@@ -59,6 +73,12 @@ impl Widget {
             Widget::Power => s.topbar_w_power = v,
             Widget::TaskView => s.topbar_w_taskview = v,
             Widget::Desktops => s.topbar_w_desktops = v,
+            Widget::Media => s.topbar_w_media = v,
+            Widget::Volume => s.topbar_w_volume = v,
+            Widget::Wifi => s.topbar_w_wifi = v,
+            Widget::Bluetooth => s.topbar_w_bluetooth = v,
+            Widget::FocusApp => s.topbar_w_app = v,
+            Widget::User => s.topbar_w_user = v,
         }
     }
 
@@ -77,6 +97,12 @@ impl Widget {
             Widget::Power => s.topbar_w_power,
             Widget::TaskView => s.topbar_w_taskview,
             Widget::Desktops => s.topbar_w_desktops,
+            Widget::Media => s.topbar_w_media,
+            Widget::Volume => s.topbar_w_volume,
+            Widget::Wifi => s.topbar_w_wifi,
+            Widget::Bluetooth => s.topbar_w_bluetooth,
+            Widget::FocusApp => s.topbar_w_app,
+            Widget::User => s.topbar_w_user,
         }
     }
 }
@@ -87,6 +113,13 @@ pub struct Plan {
     pub left: Vec<Widget>,
     pub middle: Vec<Widget>,
     pub right: Vec<Widget>,
+}
+
+impl Plan {
+    /// Whether a reading is on the bar at all.
+    pub fn has(&self, w: Widget) -> bool {
+        self.left.contains(&w) || self.middle.contains(&w) || self.right.contains(&w)
+    }
 }
 
 pub fn plan(s: &Settings) -> Plan {
