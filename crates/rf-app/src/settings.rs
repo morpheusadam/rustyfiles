@@ -1788,6 +1788,8 @@ pub struct Settings {
     pub topbar: bool,
     /// The top bar's look: 0 classic, 1 pills, 2 glass, 3 minimal, 4 island (`topbar/template.rs`).
     pub topbar_template: u8,
+    /// The Control Center's look: 0 iOS glass, 1 Material, 2 Rice (`topbar/cc_theme.rs`).
+    pub cc_theme: u8,
     /// Height of the top bar in logical pixels.
     pub topbar_height: u8,
     /// Text size of the top bar in logical pixels.
@@ -2350,6 +2352,7 @@ impl Default for Settings {
             dock_start_grow: true,
             topbar: false,
             topbar_template: 1,
+            cc_theme: 0,
             topbar_height: 0,
             topbar_font: 0,
             topbar_clock24: true,

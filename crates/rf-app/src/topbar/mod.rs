@@ -10,6 +10,8 @@
 //! The pipe takes one word per line: `ping`, `reload` (read the file again now), `stop`.
 
 #[allow(dead_code)]
+mod cc_theme;
+#[allow(dead_code)]
 mod cc_widgets;
 mod config;
 mod jalali;
@@ -18,6 +20,10 @@ mod template;
 mod view;
 
 pub(crate) use prefs::{font_choices, height_choices, slot_choices, template_choices};
+/// The Control Center looks for the picker (Settings).
+pub(crate) fn cc_theme_choices() -> Vec<(u8, String)> {
+    cc_theme::choices()
+}
 
 use std::cell::Cell;
 use std::rc::Rc;
