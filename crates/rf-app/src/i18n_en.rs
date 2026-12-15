@@ -1955,6 +1955,8 @@ pub const EN: &[(&str, &str)] = &[
     ("IP adresi", "IP address"),
     ("Ağları yeniden ara", "Scan for networks again"),
     ("Wi-Fi kapalı", "Wi-Fi is off"),
+    ("Otomatik parlaklık", "Auto-brightness"),
+    ("Işık sensörü yok", "No light sensor"),
     ("Bluetooth kapalı", "Bluetooth is off"),
     ("Ağlar aranıyor…", "Looking for networks…"),
     ("Ağları listelemek için Windows'ta konum izni gerekiyor", "Windows needs location access to list networks"),

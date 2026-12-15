@@ -31,6 +31,8 @@ pub enum Act {
     /// An app or site by its id in `rf_win::tiles::providers` (it knows how to find, start and install it).
     Provider(&'static str),
     Flashlight,
+    /// Windows' adaptive brightness (greyed on a machine without a light sensor).
+    AutoBright,
     /// Turns the main screen a quarter turn on each press.
     Rotate,
     Screenshot,
@@ -77,6 +79,7 @@ pub const ALL: &[Tile] = &[
     Tile { id: "chatgpt", title: "ChatGPT'ye sor", glyph: "\u{E8BD}", act: Act::Provider("chatgpt") },
     Tile { id: "deepseek", title: "DeepSeek'e sor", glyph: "\u{E8BD}", act: Act::Provider("deepseek") },
     Tile { id: "flashlight", title: "Fener", glyph: "\u{E706}", act: Act::Flashlight },
+    Tile { id: "autobright", title: "Otomatik parlaklık", glyph: "\u{E706}", act: Act::AutoBright },
     Tile { id: "rotate", title: "Ekranı döndür", glyph: "\u{E895}", act: Act::Rotate },
     Tile { id: "v2rayn", title: "v2rayN", glyph: "\u{E774}", act: Act::Provider("v2rayn") },
     Tile { id: "kdeconnect", title: "KDE Connect", glyph: "\u{E8EA}", act: Act::Provider("kdeconnect") },
@@ -94,7 +97,7 @@ pub fn get(id: &str) -> Option<&'static Tile> {
 impl Tile {
     /// Has an on or off state of its own.
     pub fn is_switch(&self) -> bool {
-        matches!(self.act, Act::Radio(_) | Act::Airplane | Act::Dnd | Act::Location | Act::Dark | Act::Flashlight)
+        matches!(self.act, Act::Radio(_) | Act::Airplane | Act::Dnd | Act::Location | Act::Dark | Act::Flashlight | Act::AutoBright)
     }
 
     /// The tile's state as Windows has it now (`None`: not a switch, or the machine has no such thing, which greys the tile).
@@ -112,6 +115,7 @@ impl Tile {
             Act::Location => Some(toggles::location_allowed()),
             Act::Dark => Some(toggles::is_dark()),
             Act::Flashlight => Some(rf_win::tiles::flashlight::is_on()),
+            Act::AutoBright => rf_win::tiles::adaptive_brightness::read(),
             _ => None,
         }
     }
@@ -178,6 +182,12 @@ impl Tile {
                 let r = if next { rf_win::tiles::flashlight::on() } else { rf_win::tiles::flashlight::off() };
                 if let Err(e) = r {
                     log::warn!("control centre: flashlight: {e:#}");
+                }
+                Some(next)
+            }
+            Act::AutoBright => {
+                if let Err(e) = rf_win::tiles::adaptive_brightness::set(next) {
+                    log::warn!("control centre: auto brightness: {e:#}");
                 }
                 Some(next)
             }

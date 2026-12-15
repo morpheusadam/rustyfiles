@@ -17,14 +17,22 @@ use rf_win::dock::layout::Rect;
 use rf_win::dock::power::{Action, perform};
 
 use super::cc_layout::{self as lay, Plan};
-use super::cc_theme::{ToggleShape, Tokens};
+use super::cc_panels::{BtPanel, SlidersSection, WifiPanel};
+use super::cc_theme::{SliderShape, ToggleShape, Tokens};
 use super::cc_tiles::{self, Tile};
 use super::cc_widgets::{self, CcWidget, Ctx, Size};
 use crate::dock::look::{self, Tint};
 use crate::settings::Settings;
 
-/// Height of the sliders' slot, 0 while nothing fills it. The sliders module sets this and `sliders_slot` together.
-const SLIDERS_H: f32 = 0.0;
+/// Height of the auto-brightness row under the sliders.
+const AUTO_H: f32 = 32.0;
+
+/// Height of the sliders' slot: room for the laptop screen and the volume (two rows; a tall pill is one row of 150), then the
+/// auto-brightness row. A third slider (external monitor) is cut off, which keeps the panel's size fixed.
+fn sliders_h(tk: &Tokens) -> f32 {
+    let rows = if tk.slider == SliderShape::TallPill { 150.0 } else { 44.0 * 2.0 + tk.gap };
+    rows + tk.gap + AUTO_H
+}
 /// How long a hold on Wi-Fi or Bluetooth takes to open the detail view, milliseconds.
 const DETAIL_MS: u64 = 450;
 /// A press of the bar button this soon after the panel closed itself (the click that took its focus) does not open it again.
@@ -139,18 +147,14 @@ pub fn close(cx: &mut App) {
     };
     rf_win::dock::panel::hide(hwnd);
     if let Some(w) = win {
-        let _ = w.update(cx, |p, _, cx| p.on_close(cx));
+        let _ = w.update(cx, |p, window, cx| p.on_close(window, cx));
     }
 }
 
-/// Where a long press on Wi-Fi or Bluetooth goes: the detail views of the panels module when it is there, otherwise the page of
-/// Windows' Settings. Returns after starting it.
-fn open_detail(id: &str) {
-    match id {
-        "wifi" => crate::dock::panel_parts::open_uri("ms-settings:network-wifi"),
-        "bluetooth" => crate::dock::panel_parts::open_uri("ms-settings:bluetooth"),
-        _ => {}
-    }
+/// The long-press detail view that replaces the tile grid.
+enum Detail {
+    Wifi(Entity<WifiPanel>),
+    Bt(Entity<BtPanel>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -232,6 +236,11 @@ struct Panel {
     /// The hold already did its work, so the click that ends it must not press the tile.
     fired: bool,
     dirty: bool,
+    /// Built when the panel opens, dropped when it closes.
+    sliders: Option<Entity<SlidersSection>>,
+    detail: Option<Detail>,
+    /// A detail view asked for by a long press; built at the next draw, which has the window it needs.
+    want: Option<&'static str>,
 }
 
 impl Panel {
@@ -263,6 +272,9 @@ impl Panel {
             hold_ms: 1000,
             fired: false,
             dirty: false,
+            sliders: None,
+            detail: None,
+            want: None,
         }
     }
 
@@ -302,6 +314,13 @@ impl Panel {
                 }
             });
         }
+        let (tk, dark) = (self.tk, self.dark);
+        let sl = cx.new(|cx| SlidersSection::new(tk, cx));
+        sl.update(cx, |s, cx| {
+            s.set_dark(dark, cx);
+            s.on_open(cx);
+        });
+        self.sliders = Some(sl);
         self.open = true;
         self.session += 1;
         self.refresh(cx);
@@ -309,9 +328,14 @@ impl Panel {
         self.size()
     }
 
-    fn on_close(&mut self, cx: &mut Context<Self>) {
+    fn on_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
         self.hold += 1;
+        self.want = None;
+        if let Some(sl) = self.sliders.take() {
+            sl.update(cx, |s, cx| s.on_close(cx));
+        }
+        self.drop_detail(window, cx);
         if self.dirty {
             self.save_layout();
         }
@@ -327,9 +351,48 @@ impl Panel {
         cx.notify();
     }
 
+    fn drop_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.detail.take() {
+            Some(Detail::Wifi(e)) => e.update(cx, |w, cx| w.on_close(window, cx)),
+            Some(Detail::Bt(e)) => e.update(cx, |b, cx| b.on_close(cx)),
+            None => {}
+        }
+    }
+
+    /// Back from a detail view to the grid.
+    fn close_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.want = None;
+        self.drop_detail(window, cx);
+        self.apply_size(cx);
+        cx.notify();
+    }
+
+    fn build_detail(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let (tk, dark) = (self.tk, self.dark);
+        self.detail = Some(if id == "wifi" {
+            let e = cx.new(|cx| WifiPanel::new(tk, window, cx));
+            e.update(cx, |w, cx| {
+                w.set_dark(dark, cx);
+                w.on_open(cx);
+            });
+            Detail::Wifi(e)
+        } else {
+            let e = cx.new(|cx| BtPanel::new(tk, cx));
+            e.update(cx, |b, cx| {
+                b.set_dark(dark, cx);
+                b.on_open(cx);
+            });
+            Detail::Bt(e)
+        });
+    }
+
     /// Reads the switches on a thread and shows them when the answers are in.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let list: Vec<Tile> = self.tiles.iter().filter_map(|i| cc_tiles::get(i)).filter(|t| t.is_switch()).copied().collect();
+        let mut list: Vec<Tile> = self.tiles.iter().filter_map(|i| cc_tiles::get(i)).filter(|t| t.is_switch()).copied().collect();
+        // (the auto-brightness row under the sliders needs its state even when the tile is not in the grid)
+        if let Some(t) = cc_tiles::get("autobright").filter(|t| !list.iter().any(|l| l.id == t.id)) {
+            list.push(*t);
+        }
         cx.spawn(async move |this, cx| {
             let r = cx.background_spawn(async move { list.iter().map(|t| (t.id, t.read())).collect::<Vec<_>>() }).await;
             let _ = this.update(cx, |p, cx| {
@@ -369,9 +432,9 @@ impl Panel {
 
     fn size(&self) -> (f32, f32) {
         let sizes: Vec<Size> = self.widgets.iter().map(|(_, w)| w.size()).collect();
-        let plan = Plan { pad: self.tk.pad, gap: self.tk.gap, tiles: self.tiles.len(), sliders: SLIDERS_H, editing: self.editing, hint: self.hint };
+        let plan = Plan { pad: self.tk.pad, gap: self.tk.gap, tiles: self.tiles.len(), sliders: sliders_h(self.tk), editing: self.editing, hint: self.hint };
         let (w, mut h) = lay::panel_size(plan, &sizes);
-        if self.adding {
+        if self.adding || self.want.is_some() || self.detail.is_some() {
             h = h.max(380.0);
         }
         (w, h)
@@ -420,8 +483,9 @@ impl Panel {
                 p.fired = true;
                 match detail {
                     Some(id) => {
-                        open_detail(id);
-                        cx.defer(close);
+                        p.want = Some(id);
+                        p.apply_size(cx);
+                        cx.notify();
                     }
                     None => p.enter_edit(cx),
                 }
@@ -471,6 +535,10 @@ impl Panel {
 
     fn press(&mut self, t: Tile, cx: &mut Context<Self>) {
         if t.is_switch() {
+            // greyed: this machine has no such thing
+            if matches!(self.states.get(t.id), Some(None)) {
+                return;
+            }
             let now = self.states.get(t.id).copied().flatten();
             self.states.insert(t.id, Some(!now.unwrap_or(false)));
             cx.notify();
@@ -591,7 +659,10 @@ impl Panel {
             ToggleShape::Pill => 16.0,
             ToggleShape::Square => (tk.radius_module * 0.5).min(14.0),
         };
-        let name = if self.installed.get(t.id) == Some(&false) {
+        let missing = t.is_switch() && matches!(self.states.get(t.id), Some(None));
+        let name = if t.id == "autobright" && missing {
+            crate::t!("Işık sensörü yok").to_string()
+        } else if self.installed.get(t.id) == Some(&false) {
             format!("{} {}", crate::t!("Yükle"), crate::i18n::t(t.title))
         } else {
             crate::i18n::t(t.title).to_string()
@@ -643,7 +714,7 @@ impl Panel {
             .flex_col()
             .items_center()
             .gap(px(3.))
-            .when(!known, |d| d.opacity(0.5))
+            .when(!known || missing, |d| d.opacity(0.5))
             .cursor_pointer()
             .child(div().relative().child(icon).when(editing, |d| d.child(badge)))
             .child(div().w_full().text_center().truncate().text_size(px(tk.text_small)).text_color(Tint::new(muted, 1.0).hsla()).child(name))
@@ -864,19 +935,56 @@ impl Panel {
         col.into_any_element()
     }
 
-    /// The slot the sliders (volume, brightness) fill; nothing there until that module is merged.
-    fn sliders_slot(&self, _ctx: &Ctx) -> Option<AnyElement> {
-        None
+    /// The sliders (brightness, volume) with the auto-brightness switch under them.
+    fn sliders_slot(&self, ctx: &Ctx, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let sl = self.sliders.clone()?;
+        let tk = self.tk;
+        let module = if self.dark { tk.module_dark } else { tk.module_light };
+        let missing = matches!(self.states.get("autobright"), Some(None));
+        let on = self.states.get("autobright").copied().flatten() == Some(true);
+        let accent = self.accent;
+        let knob = div().absolute().top(px(2.)).left(px(if on { 18. } else { 2. })).w(px(16.)).h(px(16.)).rounded(px(8.)).bg(Tint::new(0xFFFFFF, 1.0).hsla());
+        let row = div()
+            .id("cc-autobright")
+            .h(px(AUTO_H))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .px(px(4.))
+            .text_size(px(tk.text_body))
+            .text_color(Tint::new(ctx.text, 1.0).hsla())
+            .when(missing, |d| d.opacity(0.5))
+            .when(!missing, |d| d.cursor_pointer())
+            .child(if missing { crate::t!("Işık sensörü yok") } else { crate::t!("Otomatik parlaklık") })
+            .child(
+                div()
+                    .relative()
+                    .w(px(36.))
+                    .h(px(20.))
+                    .rounded(px(10.))
+                    .bg(if on { Tint::new(accent, 1.0).hsla() } else { Tint::new(module.0, f32::from(module.1) / 255.0).hsla() })
+                    .child(knob),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some(t) = cc_tiles::get("autobright") {
+                    this.press(*t, cx);
+                }
+            }));
+        Some(div().h(px(sliders_h(tk))).overflow_hidden().flex().flex_col().gap(px(tk.gap)).child(sl).child(row).into_any_element())
     }
 }
 
 impl Render for Panel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(id) = self.want.take() {
+            self.build_detail(id, window, cx);
+        }
         let tk = self.tk;
         let (text, muted) = self.colours();
         let panel = if self.dark { tk.panel_dark } else { tk.panel_light };
         let sizes: Vec<Size> = self.widgets.iter().map(|(_, w)| w.size()).collect();
-        let ctx = Ctx { dark: self.dark, text, muted, accent: self.accent, width: lay::INNER_W, height: SLIDERS_H, tokens: tk };
+        let ctx = Ctx { dark: self.dark, text, muted, accent: self.accent, width: lay::INNER_W, height: sliders_h(tk), tokens: tk };
 
         let mut root = div()
             .id("cc-root")
@@ -889,13 +997,15 @@ impl Render for Panel {
             .rounded(px(tk.radius_panel))
             .bg(Tint::new(panel.0, f32::from(panel.1) / 255.0).hsla())
             .when(tk.border > 0.0, |d| d.border_1().border_color(Tint::new(text, f32::from(tk.border_alpha) / 255.0).hsla()))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if ev.keystroke.key.as_str() != "escape" {
                     return;
                 }
                 cx.stop_propagation();
                 if this.confirm.take().is_some() {
                     cx.notify();
+                } else if this.detail.is_some() {
+                    this.close_detail(window, cx);
                 } else if this.adding {
                     this.adding = false;
                     this.apply_size(cx);
@@ -907,7 +1017,25 @@ impl Render for Panel {
                 }
             }));
 
-        if self.adding {
+        if let Some(d) = &self.detail {
+            let back = div()
+                .id("cc-back")
+                .w(px(32.))
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_size(px(tk.text_big))
+                .text_color(Tint::new(text, 1.0).hsla())
+                .child("\u{2039}")
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_detail(window, cx)));
+            root = root.child(back);
+            root = match d {
+                Detail::Wifi(e) => root.child(e.clone()),
+                Detail::Bt(e) => root.child(e.clone()),
+            };
+        } else if self.adding {
             root = root.child(self.sheet(cx));
         } else {
             let mut grid = div().flex().flex_col().gap(px(tk.gap));
@@ -919,7 +1047,7 @@ impl Render for Panel {
                 grid = grid.child(line);
             }
             root = root.child(grid);
-            if let Some(s) = self.sliders_slot(&ctx) {
+            if let Some(s) = self.sliders_slot(&ctx, cx) {
                 root = root.child(s);
             }
             if !self.widgets.is_empty() {
@@ -941,7 +1069,7 @@ impl Render for Panel {
             }
             root = root.child(self.power_row(cx));
         }
-        if self.editing {
+        if self.editing && self.detail.is_none() {
             let footer = div()
                 .flex()
                 .flex_row()
@@ -959,7 +1087,7 @@ impl Render for Panel {
                 })
                 .child(self.button("cc-done", crate::t!("Bitti").to_string(), true, cx, |this, cx| this.leave_edit(cx)));
             root = root.child(footer);
-        } else if self.hint && !self.adding {
+        } else if self.hint && !self.adding && self.detail.is_none() {
             root = root.child(
                 div()
                     .h(px(lay::HINT_H))
