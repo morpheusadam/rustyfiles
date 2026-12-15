@@ -17,5 +17,4 @@ jobs:
         with:
           shared-key: rufy-check
       - name: Check
-        run: cargo check -p rf-app --message-format short 2>&1 | Select-String -Pattern "^(error|warning: unused)" -Context 0,3 ; cargo check -p rf-app
-        shell: pwsh
+        run: cargo check -p rf-app --message-format short
