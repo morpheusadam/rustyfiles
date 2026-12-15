@@ -35,6 +35,11 @@ pub struct TopBar {
 /// Set when edit mode wrote the settings; the bar's timer then reads them again.
 static SAVED: AtomicBool = AtomicBool::new(false);
 
+/// Another module of the bar wrote the settings (the Control Center's layout); the bar reads them again.
+pub(super) fn mark_saved() {
+    SAVED.store(true, Ordering::Relaxed);
+}
+
 pub fn take_saved() -> bool {
     SAVED.swap(false, Ordering::Relaxed)
 }
@@ -255,6 +260,11 @@ impl TopBar {
 
     /// An icon-only button for one of Windows' own surfaces; `tip` is its tooltip, `glyph` a Segoe Fluent icon.
     pub(super) fn system_button(&self, id: &'static str, glyph: &'static str, tip: String, rgb: Option<u32>, on_click: fn()) -> AnyElement {
+        self.system_button_with(id, glyph, tip, rgb, move |_, _| on_click())
+    }
+
+    /// Same button, for a click that needs the app (opening one of our own windows).
+    pub(super) fn system_button_with(&self, id: &'static str, glyph: &'static str, tip: String, rgb: Option<u32>, on_click: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         let hit = self.hit();
         let colour = rgb.map(|c| Tint::new(c, 1.0)).unwrap_or(look::text(dark));
@@ -273,7 +283,7 @@ impl TopBar {
             .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
             .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-            .on_click(move |_, _, _| on_click())
+            .on_click(move |_, window, cx| on_click(window, cx))
             .child(glyph);
         self.chip(button.into_any_element(), true)
     }
@@ -368,9 +378,7 @@ impl TopBar {
             Widget::Notify => self.system_button("topbar-notify", "\u{E91C}", t!("Bildirimler").to_string(), None, || {
                 rf_win::dock::triggers::notification_center();
             }),
-            Widget::Quick => self.system_button("topbar-quick", "\u{E713}", t!("Hızlı ayarlar").to_string(), None, || {
-                rf_win::dock::triggers::quick_settings();
-            }),
+            Widget::Quick => self.system_button_with("topbar-quick", "\u{E713}", t!("Hızlı ayarlar").to_string(), None, |_, cx| super::cc_panel::toggle(cx)),
             Widget::Lock => self.system_button("topbar-lock", "\u{E72E}", t!("Kilitle").to_string(), None, || {
                 let _ = rf_win::dock::power::perform(rf_win::dock::power::Action::Lock);
             }),

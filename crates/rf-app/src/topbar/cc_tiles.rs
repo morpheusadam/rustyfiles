@@ -1,0 +1,224 @@
+//! The Control Center's tiles: what each one is called, how it looks, how it is read and what a press does.
+//!
+//! A SWITCH has a state read from Windows (Wi-Fi, Bluetooth, airplane mode, do not disturb, location, dark mode); a press asks for
+//! the opposite. Every other tile only DOES something (opens a page of Settings, sends a Windows shortcut, starts an app). Reading
+//! blocks (the radios answer in a moment), so the panel reads on a thread when it opens and never while drawing.
+//!
+//! Tiles that need an app (Telegram, WhatsApp, Camera, Phone Link) are recognised by the link scheme the app registers; the check
+//! is one registry read, made when the Add sheet opens or the tile is pressed, never on a timer. A missing app turns the press into
+//! "install": its download page opens.
+
+use rf_win::dock::triggers::{KeyStep, VK_LWIN, send};
+use rf_win::sysstatus::{radio, toggles};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Radio(radio::Kind),
+    Airplane,
+    Dnd,
+    Location,
+    Dark,
+    /// A page of Windows' Settings (`ms-settings:...`).
+    Page(&'static str),
+    /// Windows key plus these modifiers plus the key (virtual-key codes).
+    Chord(&'static [u16], u16),
+    /// Balanced, performance, efficiency, round again.
+    PowerMode,
+    /// Rufy's own settings, on the Top bar page.
+    RufySettings,
+    /// `rustyfiles.exe --assistant`.
+    Assistant,
+    /// An app by its link scheme: where the press goes, the scheme to look for and the page to install it from.
+    App { launch: &'static str, scheme: &'static str, install: &'static str },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Tile {
+    pub id: &'static str,
+    /// Turkish source text (translated with `crate::i18n::t`).
+    pub title: &'static str,
+    /// A Segoe Fluent Icons code point.
+    pub glyph: &'static str,
+    pub act: Act,
+}
+
+const SHIFT: u16 = 0x10;
+const ALT: u16 = 0x12;
+const CTRL: u16 = 0x11;
+
+/// Every tile the Add sheet can offer. The first five are what a new user sees.
+pub const ALL: &[Tile] = &[
+    Tile { id: "wifi", title: "Wi-Fi", glyph: "\u{E701}", act: Act::Radio(radio::Kind::WiFi) },
+    Tile { id: "bluetooth", title: "Bluetooth", glyph: "\u{E702}", act: Act::Radio(radio::Kind::Bluetooth) },
+    Tile { id: "airplane", title: "Uçak modu", glyph: "\u{E709}", act: Act::Airplane },
+    Tile { id: "dnd", title: "Rahatsız etmeyin", glyph: "\u{E708}", act: Act::Dnd },
+    Tile { id: "location", title: "Konum", glyph: "\u{E707}", act: Act::Location },
+    Tile { id: "dark", title: "Koyu mod", glyph: "\u{E793}", act: Act::Dark },
+    Tile { id: "energy", title: "Pil tasarrufu", glyph: "\u{EBB5}", act: Act::Page("ms-settings:batterysaver") },
+    Tile { id: "privacy", title: "Kamera ve mikrofon gizliliği", glyph: "\u{E722}", act: Act::Page("ms-settings:privacy-webcam") },
+    Tile { id: "cast", title: "Yansıt", glyph: "\u{EC15}", act: Act::Chord(&[], 0x4B) },
+    Tile { id: "hotspot", title: "Mobil erişim noktası", glyph: "\u{E704}", act: Act::Page("ms-settings:network-mobilehotspot") },
+    Tile { id: "record", title: "Ekran kaydı", glyph: "\u{E7C8}", act: Act::Chord(&[ALT], 0x52) },
+    Tile { id: "screenshot", title: "Ekran görüntüsü", glyph: "\u{E7C5}", act: Act::Chord(&[SHIFT], 0x53) },
+    Tile { id: "gamemode", title: "Oyun modu", glyph: "\u{E7FC}", act: Act::Page("ms-settings:gaming-gamemode") },
+    Tile { id: "powermode", title: "Güç modu", glyph: "\u{EC4A}", act: Act::PowerMode },
+    Tile { id: "speak", title: "Ekran okuyucu", glyph: "\u{E995}", act: Act::Chord(&[CTRL], 0x0D) },
+    Tile { id: "settings", title: "Rufy ayarları", glyph: "\u{E713}", act: Act::RufySettings },
+    Tile { id: "camera", title: "Kamera", glyph: "\u{E722}", act: Act::App { launch: "microsoft.windows.camera:", scheme: "microsoft.windows.camera", install: "ms-windows-store://pdp/?productid=9WZDNCRFJBBG" } },
+    Tile { id: "telegram", title: "Telegram", glyph: "\u{E724}", act: Act::App { launch: "tg:", scheme: "tg", install: "https://desktop.telegram.org/" } },
+    Tile { id: "whatsapp", title: "WhatsApp", glyph: "\u{E8BD}", act: Act::App { launch: "whatsapp:", scheme: "whatsapp", install: "https://www.whatsapp.com/download" } },
+    Tile { id: "phonelink", title: "Telefon Bağlantısı", glyph: "\u{E8EA}", act: Act::App { launch: "ms-phonelink:", scheme: "ms-phonelink", install: "ms-windows-store://pdp/?productid=9NMPJ99VJBWV" } },
+    Tile { id: "chatgpt", title: "ChatGPT'ye sor", glyph: "\u{E8BD}", act: Act::App { launch: "https://chatgpt.com/", scheme: "", install: "https://chatgpt.com/" } },
+    Tile { id: "deepseek", title: "DeepSeek'e sor", glyph: "\u{E8BD}", act: Act::App { launch: "https://chat.deepseek.com/", scheme: "", install: "https://chat.deepseek.com/" } },
+    Tile { id: "assistant", title: "Asistan", glyph: "\u{E99A}", act: Act::Assistant },
+];
+
+pub fn get(id: &str) -> Option<&'static Tile> {
+    ALL.iter().find(|t| t.id == id)
+}
+
+impl Tile {
+    /// Has an on or off state of its own.
+    pub fn is_switch(&self) -> bool {
+        matches!(self.act, Act::Radio(_) | Act::Airplane | Act::Dnd | Act::Location | Act::Dark)
+    }
+
+    /// The tile's state as Windows has it now (`None`: not a switch, or the machine has no such thing, which greys the tile).
+    /// Blocks; never call it while drawing.
+    pub fn read(&self) -> Option<bool> {
+        match self.act {
+            Act::Radio(kind) => match radio::read_once(kind)? {
+                radio::Power::On => Some(true),
+                radio::Power::Off => Some(false),
+                // switched off by hardware or policy: shown off and the press does nothing
+                radio::Power::Disabled => Some(false),
+            },
+            Act::Airplane => radio::airplane_read_once(),
+            Act::Dnd => Some(toggles::is_dnd()),
+            Act::Location => Some(toggles::location_allowed()),
+            Act::Dark => Some(toggles::is_dark()),
+            _ => None,
+        }
+    }
+
+    /// Whether the app behind the tile is there (always true for a tile that is no app, or a web page).
+    pub fn installed(&self) -> bool {
+        match self.act {
+            Act::App { scheme, .. } if !scheme.is_empty() => toggles::scheme_installed(scheme),
+            _ => true,
+        }
+    }
+
+    /// The press. A switch goes to the opposite of `now`; the rest do what they do. Returns the state the tile should show at once
+    /// (the real one is read again a moment later), `None` when it has no state.
+    pub fn press(&self, now: Option<bool>) -> Option<bool> {
+        let next = !now.unwrap_or(false);
+        match self.act {
+            Act::Radio(kind) => {
+                radio::set(kind, next);
+                Some(next)
+            }
+            Act::Airplane => {
+                radio::airplane_set(next);
+                Some(next)
+            }
+            Act::Dnd => {
+                toggles::set_dnd(next);
+                Some(next)
+            }
+            Act::Location => {
+                toggles::set_location_allowed(next);
+                Some(next)
+            }
+            Act::Dark => {
+                toggles::set_dark(next);
+                Some(next)
+            }
+            Act::Page(uri) => {
+                crate::dock::panel_parts::open_uri(uri);
+                None
+            }
+            Act::Chord(mods, key) => {
+                send(&chord(mods, key));
+                None
+            }
+            Act::PowerMode => {
+                // (a thread: the call into powrprof may take a moment)
+                std::thread::spawn(|| {
+                    if let Some(now) = toggles::power_mode() {
+                        toggles::set_power_mode(toggles::next_mode(now));
+                    }
+                });
+                None
+            }
+            Act::RufySettings => {
+                spawn_self("--settings=topbar");
+                None
+            }
+            Act::Assistant => {
+                spawn_self("--assistant");
+                None
+            }
+            Act::App { launch, install, .. } => {
+                let go = if self.installed() { launch } else { install };
+                crate::dock::panel_parts::open_uri(go);
+                None
+            }
+        }
+    }
+
+    /// "Install Telegram" instead of the name, for an app tile whose app is missing.
+    pub fn needs_install(&self) -> bool {
+        matches!(self.act, Act::App { scheme, .. } if !scheme.is_empty()) && !self.installed()
+    }
+}
+
+/// The steps of "hold the Windows key and these, tap `key`, let go", every key that goes down coming up again.
+pub fn chord(mods: &[u16], key: u16) -> Vec<KeyStep> {
+    let mut v = vec![KeyStep { vk: VK_LWIN, up: false }];
+    v.extend(mods.iter().map(|&m| KeyStep { vk: m, up: false }));
+    v.push(KeyStep { vk: key, up: false });
+    v.push(KeyStep { vk: key, up: true });
+    v.extend(mods.iter().rev().map(|&m| KeyStep { vk: m, up: true }));
+    v.push(KeyStep { vk: VK_LWIN, up: true });
+    v
+}
+
+/// Starts this program again with one argument (its own settings window, the assistant), apart from the bar.
+fn spawn_self(arg: &str) {
+    match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(arg).spawn()) {
+        Ok(_) => {}
+        Err(e) => log::warn!("control centre: cannot start {arg}: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tile_ids_are_unique_and_the_default_ones_exist() {
+        for (i, t) in ALL.iter().enumerate() {
+            assert!(!ALL[..i].iter().any(|o| o.id == t.id), "repeated id {}", t.id);
+        }
+        for id in super::super::cc_layout::DEFAULT_TILES {
+            assert!(get(id).is_some(), "the default tile {id} is not in the list");
+        }
+    }
+
+    #[test]
+    fn a_chord_lets_go_of_everything_it_holds() {
+        for t in ALL {
+            if let Act::Chord(mods, key) = t.act {
+                assert!(rf_win::dock::triggers::is_balanced(&chord(mods, key)), "{}", t.id);
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_switches_have_a_state_to_read() {
+        assert!(get("wifi").is_some_and(|t| t.is_switch()));
+        assert!(get("dark").is_some_and(|t| t.is_switch()));
+        assert!(get("telegram").is_some_and(|t| !t.is_switch()));
+    }
+}

@@ -3408,5 +3408,23 @@ pub const EN: &[(&str, &str)] = &[
     // Add-on cards: a check and a settings button of their own
     ("Güncel", "Up to date"),
     ("HyperTask ayarları", "HyperTask settings"),
+    // Control Center
+    ("Asistan", "Assistant"),
+    ("Bilgisayar kapatılsın mı?", "Shut down the PC?"),
+    ("ChatGPT'ye sor", "Ask ChatGPT"),
+    ("DeepSeek'e sor", "Ask DeepSeek"),
+    ("Düzenlemek için 1 sn basılı tut", "Hold 1 s to edit widgets"),
+    ("Eklenecek bir şey kalmadı", "Nothing left to add"),
+    ("Ekran görüntüsü", "Screenshot"),
+    ("Ekran kaydı", "Screen recording"),
+    ("Ekran okuyucu", "Read aloud"),
+    ("Kamera ve mikrofon gizliliği", "Camera and microphone privacy"),
+    ("Koyu mod", "Dark mode"),
+    ("Mobil erişim noktası", "Mobile hotspot"),
+    ("Oyun modu", "Game mode"),
+    ("Rufy ayarları", "Rufy settings"),
+    ("Telefon Bağlantısı", "Phone Link"),
+    ("Widget ekle", "Add widget"),
+    ("Yeniden başlatılsın mı?", "Restart the PC?"),
+    ("Yükle", "Install"),
 ];
-
