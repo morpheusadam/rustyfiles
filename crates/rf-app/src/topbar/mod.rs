@@ -12,9 +12,10 @@
 mod config;
 mod jalali;
 mod prefs;
+mod template;
 mod view;
 
-pub(crate) use prefs::{font_choices, height_choices, slot_choices};
+pub(crate) use prefs::{font_choices, height_choices, slot_choices, template_choices};
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -135,7 +136,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     let settings = Settings::load_readonly().unwrap_or_default();
     let file = config::load();
     let prefs = prefs::build(&settings, &file);
-    let Some((mon, h, scale)) = target(prefs.height) else {
+    let Some((mon, h, scale)) = target(prefs.band()) else {
         log::error!("topbar: this session has no monitor");
         cx.quit();
         return;
@@ -196,12 +197,12 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         let styled = Cell::new(false);
         // (window messages follow a move: not from inside the update that opened the window)
         cx.background_executor().timer(Duration::from_millis(150)).await;
-        place_bar(hwnd, &styled, prefs.height);
+        place_bar(hwnd, &styled, prefs.band());
         let mut sampler = rf_win::topbar::Sampler::new();
         let mut stamp = config::stamp();
         let mut settings = settings;
-                let mut cfg = prefs;
-        let mut last_target = target(cfg.height).map(|t| (t.0, t.1));
+        let mut cfg = prefs;
+        let mut last_target = target(cfg.band()).map(|t| (t.0, t.1));
         let mut n: u32 = 0;
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -223,10 +224,10 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             // another monitor arrangement, scale or height, or a window that took the band (the shell tells a bar with
             // ABN_POSCHANGED, which this window has no callback for): ask for the band again
             if n % 5 == 0 || settings_changed {
-                let now = target(cfg.height).map(|t| (t.0, t.1));
+                let now = target(cfg.band()).map(|t| (t.0, t.1));
                 if now != last_target || n % 5 == 0 {
                     last_target = now;
-                    place_bar(hwnd, &styled, cfg.height);
+                    place_bar(hwnd, &styled, cfg.band());
                 }
             }
             let sample = sampler.sample();

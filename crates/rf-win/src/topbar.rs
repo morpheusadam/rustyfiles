@@ -15,6 +15,8 @@ pub struct Sample {
     pub cpu: u8,
     /// Memory in use, 0..=100.
     pub ram: u8,
+    /// Installed memory in bytes.
+    pub ram_total: u64,
     /// Bytes a second received and sent, summed over the network cards that are up.
     pub down: u64,
     pub up: u64,
@@ -38,7 +40,8 @@ impl Sampler {
 
     pub fn sample(&mut self) -> Sample {
         let (down, up) = self.network();
-        Sample { cpu: self.cpu(), ram: ram(), down, up }
+        let (ram, ram_total) = ram();
+        Sample { cpu: self.cpu(), ram, ram_total, down, up }
     }
 
     fn cpu(&mut self) -> u8 {
@@ -75,9 +78,10 @@ impl Sampler {
     }
 }
 
-fn ram() -> u8 {
+/// Memory in use (percent) and installed (bytes).
+fn ram() -> (u8, u64) {
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() { m.dwMemoryLoad.min(100) as u8 } else { 0 }
+    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() { (m.dwMemoryLoad.min(100) as u8, m.ullTotalPhys) } else { (0, 0) }
 }
 
 /// Bytes received and sent so far by the cards that are up (Ethernet, Wi-Fi, mobile broadband).
