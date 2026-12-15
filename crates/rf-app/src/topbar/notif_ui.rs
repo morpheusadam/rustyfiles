@@ -498,7 +498,7 @@ fn body_lines(item: &Item, m: &Metrics) -> usize {
 }
 
 fn card_h(item: &Item, m: &Metrics) -> f32 {
-    let text = 14.0 + 2.0 + 17.0
+    let text: f32 = 14.0 + 2.0 + 17.0
         + match body_lines(item, m) {
             0 => 0.0,
             1 => 2.0 + 16.0,
