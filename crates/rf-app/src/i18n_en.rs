@@ -3432,6 +3432,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Rufy ayarları", "Rufy settings"),
     ("Telefon Bağlantısı", "Phone Link"),
     ("Widget ekle", "Add widget"),
+    ("Karo eklemek için basılı tutup sürükle", "Hold and drag to add tiles"),
+    ("Düzenle", "Edit"),
     ("Yeniden başlatılsın mı?", "Restart the PC?"),
     ("Yükle", "Install"),
     // Control Center widgets

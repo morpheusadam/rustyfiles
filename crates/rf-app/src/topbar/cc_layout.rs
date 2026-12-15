@@ -20,10 +20,9 @@ pub const INNER_W: f32 = 266.0;
 /// Height of a Small widget; a Medium one is two of them and a gap, a Wide one (the feed) a little taller.
 pub const SMALL_H: f32 = 70.0;
 pub const WIDE_H: f32 = 92.0;
-/// Height of the power row and of the footer of the edit mode.
+/// Height of the power row and of the header of the edit mode (Reset, Add widget, Done).
 pub const POWER_H: f32 = 48.0;
 pub const FOOTER_H: f32 = 36.0;
-pub const HINT_H: f32 = 30.0;
 
 /// The saved list split into tiles and widgets (each in saved order, no repeats). Nothing saved: the default tiles and widgets.
 pub fn split(saved: &[String]) -> (Vec<String>, Vec<String>) {
@@ -130,7 +129,6 @@ pub struct Plan {
     /// Height of the sliders' slot (0: nothing there).
     pub sliders: f32,
     pub editing: bool,
-    pub hint: bool,
 }
 
 /// The panel's width and height in logical px.
@@ -139,26 +137,28 @@ pub fn panel_size(p: Plan, sizes: &[Size]) -> (f32, f32) {
     let tile_h = tile(p.gap);
     let mut h = p.pad;
     if p.editing {
-        if rows > 0 {
-            h += rows as f32 * tile_h + (rows as f32 - 1.0) * p.gap + p.gap;
-        }
+        // header, the active tiles (a row's room even when there are none), the divider with the available tiles under it
+        let active = rows.max(1) as f32;
+        h += FOOTER_H + p.gap;
+        h += active * tile_h + (active - 1.0) * p.gap + p.gap;
+        h += super::cc_edit::DIV_H + p.gap + super::cc_edit::AVAIL_H + p.gap;
     } else {
-        // the top row: the connectivity card and the media card, two squares
+        // the top row: the connectivity card (the first four tiles) and the media card, two squares
         h += cell(p.gap) + p.gap;
-    }
-    if p.sliders > 0.0 {
-        h += p.sliders + p.gap;
+        h += super::cc_edit::PENCIL_H + p.gap;
+        // the tiles after the fourth: rows of their own under it
+        let extra = super::cc_edit::extra_rows(p.tiles, TILE_COLS) as f32;
+        if extra > 0.0 {
+            h += extra * tile_h + (extra - 1.0) * p.gap + p.gap;
+        }
+        if p.sliders > 0.0 {
+            h += p.sliders + p.gap;
+        }
     }
     for row in pack(sizes) {
         h += row_height(sizes, &row, p.gap) + p.gap;
     }
     h += POWER_H;
-    if p.editing {
-        h += p.gap + FOOTER_H;
-    }
-    if p.hint && !p.editing {
-        h += p.gap + HINT_H;
-    }
     (INNER_W + p.pad * 2.0, h + p.pad)
 }
 
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn the_panel_grows_with_what_is_in_it() {
-        let base = Plan { pad: 12.0, gap: 10.0, tiles: 4, sliders: 0.0, editing: false, hint: false };
+        let base = Plan { pad: 12.0, gap: 10.0, tiles: 4, sliders: 0.0, editing: false };
         let (w, h0) = panel_size(base, &[]);
         assert_eq!(w, INNER_W + 24.0);
         let (_, h1) = panel_size(Plan { tiles: 9, editing: true, ..base }, &[]);
@@ -244,7 +244,10 @@ mod tests {
         assert!(h2 > h0);
         let (_, h3) = panel_size(Plan { editing: true, ..base }, &[]);
         assert!(h3 > h0);
-        let (_, h4) = panel_size(Plan { hint: true, ..base }, &[]);
-        assert!(h4 > h0);
+        // tiles past the fourth show at rest too (the bug: they were saved but never drawn)
+        let (_, h5) = panel_size(Plan { tiles: 5, ..base }, &[]);
+        assert!(h5 > h0);
+        let (_, h6) = panel_size(Plan { tiles: 8, ..base }, &[]);
+        assert_eq!(h5, h6, "a second row holds up to eight");
     }
 }
