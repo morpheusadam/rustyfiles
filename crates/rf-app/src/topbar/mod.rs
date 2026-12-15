@@ -338,6 +338,15 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                     }
                 }
             }
+            // every 30 s while the Control Center is shut, the working set goes back to the system (the toolkit and the panel's
+            // pages that were touched at the last opening stay resident otherwise)
+            if n % 30 == 0 && !cx.update(|cx| cc_panel::is_open(cx)) {
+                rf_win::memory::trim_working_set();
+            }
+            // every bar put away behind a full-screen app: nothing is read, only the full-screen check above keeps running
+            if bars.iter().all(|b| b.hidden.get()) {
+                continue;
+            }
             let sample = sampler.sample();
             let layout = rf_win::topbar::layout_code();
             let battery = rf_win::topbar::battery();

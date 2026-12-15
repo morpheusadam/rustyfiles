@@ -64,6 +64,11 @@ fn host_g(cx: &mut App) -> &mut Host {
     cx.global_mut::<Host>()
 }
 
+/// Whether the panel is showing now (the bar's timer trims memory only while it is shut).
+pub fn is_open(cx: &mut App) -> bool {
+    host_g(cx).open
+}
+
 /// The bar's Quick button. `monitor` is the monitor (an `HMONITOR`) of the bar that was clicked: the panel opens there.
 pub fn toggle(cx: &mut App, monitor: Option<isize>) {
     let (open, recent) = {

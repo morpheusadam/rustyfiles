@@ -33,8 +33,15 @@ pub struct Feed {
     state: Arc<Mutex<State>>,
 }
 
+/// The panel builds its widgets again at every opening, so the answer and its 15-minute age live here, not in the widget: a
+/// re-open inside the window shows the cached value and asks the network for nothing.
+fn shared() -> &'static Arc<Mutex<State>> {
+    static S: std::sync::OnceLock<Arc<Mutex<State>>> = std::sync::OnceLock::new();
+    S.get_or_init(|| Arc::new(Mutex::new(State::default())))
+}
+
 pub fn make() -> Box<dyn CcWidget> {
-    Box::new(Feed { state: Arc::new(Mutex::new(State::default())) })
+    Box::new(Feed { state: Arc::clone(shared()) })
 }
 
 /// "12 m", "1 h", "3 d": how long ago, from a Unix time.
