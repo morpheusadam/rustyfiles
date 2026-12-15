@@ -17,6 +17,6 @@ mod wifi_panel;
 #[allow(unused_imports)]
 pub use bt_panel::BtPanel;
 #[allow(unused_imports)]
-pub use sliders::SlidersSection;
+pub use sliders::{BAR_H, SlidersSection};
 #[allow(unused_imports)]
 pub use wifi_panel::WifiPanel;

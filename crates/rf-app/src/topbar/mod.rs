@@ -124,41 +124,64 @@ fn start_process() -> std::io::Result<()> {
         .map(|_| ())
 }
 
-/// The band to ask for on the primary monitor: its rectangle (device px) and the bar's height in device px.
-fn target(height: f32) -> Option<((i32, i32, i32, i32), i32, f32)> {
-    let m = rf_win::dock::primary_monitor()?;
-    let scale = m.scale();
-    let h = ((height * scale).round() as i32).max(1);
-    Some(((m.rect.left, m.rect.top, m.rect.right, m.rect.bottom), h, scale))
+/// A monitor a bar sits on: its device name, rectangle (device px) and scale.
+#[derive(Clone, Debug, PartialEq)]
+struct Mon {
+    name: String,
+    rect: (i32, i32, i32, i32),
+    scale: f32,
 }
 
-/// Styles the window, reserves the band and puts the window on it. False: no monitor.
-fn place_bar(hwnd: isize, styled: &Cell<bool>, height: f32) -> bool {
+impl Mon {
+    /// The bar's height on this monitor in device px.
+    fn band_px(&self, height: f32) -> i32 {
+        ((height * self.scale).round() as i32).max(1)
+    }
+}
+
+/// The monitors that get a bar: the primary one, or all of them (primary first) when the switch is on.
+fn monitors(all: bool) -> Vec<Mon> {
+    let mut v: Vec<Mon> = rf_win::dock::monitors::displays()
+        .into_iter()
+        .map(|d| Mon { name: d.name, rect: (d.info.rect.left, d.info.rect.top, d.info.rect.right, d.info.rect.bottom), scale: d.info.scale() })
+        .collect();
+    if v.is_empty()
+        && let Some(m) = rf_win::dock::primary_monitor()
+    {
+        v.push(Mon { name: String::new(), rect: (m.rect.left, m.rect.top, m.rect.right, m.rect.bottom), scale: m.scale() });
+    }
+    if !all {
+        v.truncate(1);
+    }
+    v
+}
+
+/// Styles the window, reserves the band and puts the window on it.
+fn place_bar(hwnd: isize, styled: &Cell<bool>, mon: &Mon, height: f32) {
     use rf_win::dock::layout::Rect;
-    let Some((mon, h, _)) = target(height) else { return false };
     if !styled.get() {
         if let Err(e) = rf_win::dock::island::make_island(hwnd) {
             log::warn!("topbar: cannot style the window: {e:#}");
         }
         styled.set(true);
     }
-    let band = rf_win::topbar::reserve_top(hwnd, mon, h);
+    let band = rf_win::topbar::reserve_top(hwnd, mon.rect, mon.band_px(height));
     rf_win::dock::island::place(hwnd, Rect::new(band.0, band.1, band.2, band.3));
-    true
 }
 
-/// The top bar process's start (called once, after the application is running).
-pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
-    let settings = Settings::load_readonly().unwrap_or_default();
-    let file = config::load();
-    let prefs = prefs::build(&settings, &file);
-    let Some((mon, h, scale)) = target(prefs.band()) else {
-        log::error!("topbar: this session has no monitor");
-        cx.quit();
-        return;
-    };
+/// One bar's window on one monitor (all bars live in this one process).
+struct Bar {
+    name: String,
+    handle: WindowHandle<view::TopBar>,
+    hwnd: isize,
+    styled: Cell<bool>,
+}
+
+/// Opens the window of a bar on `mon` (not yet placed on its band: `place_bar` does that a moment later).
+fn open_bar(cx: &mut App, mon: &Mon, prefs: &prefs::Prefs) -> Option<Bar> {
+    let h = mon.band_px(prefs.band());
     let (time, date) = prefs.clock.lines();
-    let (x, y, w, hh) = (mon.0 as f32 / scale, mon.1 as f32 / scale, (mon.2 - mon.0) as f32 / scale, h as f32 / scale);
+    let (x, y, w, hh) = (mon.rect.0 as f32 / mon.scale, mon.rect.1 as f32 / mon.scale, (mon.rect.2 - mon.rect.0) as f32 / mon.scale, h as f32 / mon.scale);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(hh))))),
         window_min_size: Some(size(px(1.0), px(1.0))),
@@ -178,14 +201,29 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         Ok(h) => h,
         Err(e) => {
             log::error!("topbar: cannot open the window: {e:#}");
-            cx.quit();
-            return;
+            return None;
         }
     };
-    let Ok(hwnd) = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)) else {
+    let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok()?;
+    Some(Bar { name: mon.name.clone(), handle, hwnd, styled: Cell::new(false) })
+}
+
+/// The top bar process's start (called once, after the application is running).
+pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
+    let settings = Settings::load_readonly().unwrap_or_default();
+    let file = config::load();
+    let prefs = prefs::build(&settings, &file);
+    let mut bars: Vec<Bar> = Vec::new();
+    for mon in monitors(settings.topbar_all_monitors) {
+        if let Some(b) = open_bar(cx, &mon, &prefs) {
+            bars.push(b);
+        }
+    }
+    if bars.is_empty() {
+        log::error!("topbar: this session has no monitor");
         cx.quit();
         return;
-    };
+    }
 
     let reload = Rc::new(Cell::new(false));
     let stop = Rc::new(Cell::new(false));
@@ -208,22 +246,28 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         .detach();
     }
 
-    // the one timer: the window is made ready, then once a second the readings
+    // the one timer: the windows are made ready, then once a second the readings
     cx.spawn(async move |cx| {
-        let styled = Cell::new(false);
         // (window messages follow a move: not from inside the update that opened the window)
         cx.background_executor().timer(Duration::from_millis(150)).await;
-        place_bar(hwnd, &styled, prefs.band());
         let mut sampler = rf_win::topbar::Sampler::new();
         let mut stamp = config::stamp();
         let mut settings = settings;
         let mut cfg = prefs;
-        let mut last_target = target(cfg.band()).map(|t| (t.0, t.1));
+        let mut want = monitors(settings.topbar_all_monitors);
+        for b in &bars {
+            if let Some(m) = want.iter().find(|m| m.name == b.name) {
+                place_bar(b.hwnd, &b.styled, m, cfg.band());
+            }
+        }
+        let mut last_target: Vec<(Mon, i32)> = want.iter().map(|m| (m.clone(), m.band_px(cfg.band()))).collect();
         let mut n: u32 = 0;
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             if stop.get() {
-                rf_win::topbar::release(hwnd);
+                for b in &bars {
+                    rf_win::topbar::release(b.hwnd);
+                }
                 cx.update(|cx| cx.quit());
                 break;
             }
@@ -237,13 +281,42 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 }
                 cfg = prefs::build(&settings, &file_cfg);
             }
-            // another monitor arrangement, scale or height, or a window that took the band (the shell tells a bar with
-            // ABN_POSCHANGED, which this window has no callback for): ask for the band again
+            // another monitor arrangement, scale or height, a monitor that came or went, or a window that took the band (the shell
+            // tells a bar with ABN_POSCHANGED, which these windows have no callback for): work out the bars again
             if n % 5 == 0 || settings_changed {
-                let now = target(cfg.band()).map(|t| (t.0, t.1));
-                if now != last_target || n % 5 == 0 {
+                want = monitors(settings.topbar_all_monitors);
+                // bars whose monitor is gone (or that the switch no longer wants) are put away
+                bars.retain(|b| {
+                    let keep = want.iter().any(|m| m.name == b.name);
+                    if !keep {
+                        rf_win::topbar::release(b.hwnd);
+                        let handle = b.handle;
+                        cx.update(|cx| {
+                            let _ = handle.update(cx, |_, window, _| window.remove_window());
+                        });
+                    }
+                    keep
+                });
+                let mut opened = false;
+                for m in &want {
+                    if !bars.iter().any(|b| b.name == m.name)
+                        && let Some(b) = cx.update(|cx| open_bar(cx, m, &cfg))
+                    {
+                        bars.push(b);
+                        opened = true;
+                    }
+                }
+                if opened {
+                    cx.background_executor().timer(Duration::from_millis(150)).await;
+                }
+                let now: Vec<(Mon, i32)> = want.iter().map(|m| (m.clone(), m.band_px(cfg.band()))).collect();
+                if now != last_target || n % 5 == 0 || opened {
                     last_target = now;
-                    place_bar(hwnd, &styled, cfg.band());
+                    for b in &bars {
+                        if let Some(m) = want.iter().find(|m| m.name == b.name) {
+                            place_bar(b.hwnd, &b.styled, m, cfg.band());
+                        }
+                    }
                 }
             }
             let sample = sampler.sample();
@@ -266,29 +339,55 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             rf_win::topbar_sys::want(wanted);
             let sys = rf_win::topbar_sys::snapshot();
             let cfg_now = cfg.clone();
-            let alive = cx.update(|cx| {
-                handle
-                    .update(cx, |bar, _, cx| {
-                        let same = bar.sample == sample
-                            && bar.layout == layout
-                            && bar.battery == battery
-                            && bar.desktops == desktops
-                            && bar.time == time
-                            && bar.date == date
-                            && bar.media == media
-                            && bar.volume == volume
-                            && bar.sys == sys
-                            && bar.cfg == cfg_now;
-                        if !same {
-                            let (edit, menu) = (bar.edit.take(), bar.menu);
-                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date, media, volume, sys, edit, menu };
-                            cx.notify();
-                        }
+            // every bar gets the same readings; a window that is gone is dropped from the list
+            let alive: Vec<bool> = cx.update(|cx| {
+                bars.iter()
+                    .map(|b| {
+                        b.handle
+                            .update(cx, |bar, _, cx| {
+                                let same = bar.sample == sample
+                                    && bar.layout == layout
+                                    && bar.battery == battery
+                                    && bar.desktops == desktops
+                                    && bar.time == time
+                                    && bar.date == date
+                                    && bar.media == media
+                                    && bar.volume == volume
+                                    && bar.sys == sys
+                                    && bar.cfg == cfg_now;
+                                if !same {
+                                    let (edit, menu) = (bar.edit.take(), bar.menu);
+                                    *bar = view::TopBar {
+                                        cfg: cfg_now.clone(),
+                                        sample,
+                                        layout: layout.clone(),
+                                        battery,
+                                        desktops,
+                                        time: time.clone(),
+                                        date: date.clone(),
+                                        media: media.clone(),
+                                        volume: volume.clone(),
+                                        sys: sys.clone(),
+                                        edit,
+                                        menu,
+                                    };
+                                    cx.notify();
+                                }
+                            })
+                            .is_ok()
                     })
-                    .is_ok()
+                    .collect()
             });
-            if !alive {
-                rf_win::topbar::release(hwnd);
+            let mut i = 0;
+            bars.retain(|b| {
+                let ok = alive[i];
+                i += 1;
+                if !ok {
+                    rf_win::topbar::release(b.hwnd);
+                }
+                ok
+            });
+            if bars.is_empty() {
                 cx.update(|cx| cx.quit());
                 break;
             }

@@ -17,7 +17,7 @@ use rf_win::dock::layout::Rect;
 use rf_win::dock::power::{Action, perform};
 
 use super::cc_layout::{self as lay, Plan};
-use super::cc_panels::{BtPanel, SlidersSection, WifiPanel};
+use super::cc_panels::{BAR_H, BtPanel, SlidersSection, WifiPanel};
 use super::cc_theme::{SliderShape, ToggleShape, Tokens};
 use super::cc_tiles::{self, Tile};
 use super::cc_widgets::{self, CcWidget, Ctx, Size};
@@ -27,10 +27,14 @@ use crate::settings::Settings;
 /// Height of the auto-brightness row under the sliders.
 const AUTO_H: f32 = 32.0;
 
-/// Height of the sliders' slot: room for the laptop screen and the volume (two rows; a tall pill is one row of 150), then the
-/// auto-brightness row. A third slider (external monitor) is cut off, which keeps the panel's size fixed.
+/// Height of the sliders' slot: room for three sliders (laptop screen, an external monitor, the volume; a tall pill is one row of 150),
+/// then the auto-brightness row.
 fn sliders_h(tk: &Tokens) -> f32 {
-    let rows = if tk.slider == SliderShape::TallPill { 150.0 } else { 44.0 * 2.0 + tk.gap };
+    let rows = match tk.slider {
+        SliderShape::TallPill => 150.0,
+        SliderShape::WideBar => 3.0 * BAR_H + 2.0 * tk.gap,
+        SliderShape::Hairline => 3.0 * 48.0 + 2.0 * tk.gap,
+    };
     rows + tk.gap + AUTO_H
 }
 /// How long a hold on Wi-Fi or Bluetooth takes to open the detail view, milliseconds.
@@ -55,8 +59,8 @@ fn host_g(cx: &mut App) -> &mut Host {
     cx.global_mut::<Host>()
 }
 
-/// The bar's Quick button.
-pub fn toggle(cx: &mut App) {
+/// The bar's Quick button. `monitor` is the monitor (an `HMONITOR`) of the bar that was clicked: the panel opens there.
+pub fn toggle(cx: &mut App, monitor: Option<isize>) {
     let (open, recent) = {
         let h = host_g(cx);
         (h.open, h.closed_at.is_some_and(|t| t.elapsed() < REOPEN_GUARD))
@@ -64,7 +68,7 @@ pub fn toggle(cx: &mut App) {
     if open {
         close(cx);
     } else if !recent {
-        open_panel(cx);
+        open_panel(cx, monitor);
     }
 }
 
@@ -102,8 +106,9 @@ fn make_window(cx: &mut App) -> Option<(WindowHandle<Panel>, isize)> {
     Some((handle, hwnd))
 }
 
-fn open_panel(cx: &mut App) {
-    let Some(mon) = rf_win::dock::primary_monitor() else { return };
+fn open_panel(cx: &mut App, monitor: Option<isize>) {
+    let clicked = monitor.and_then(|m| rf_win::dock::monitors::displays().into_iter().map(|d| d.info).find(|i| i.handle == m));
+    let Some(mon) = clicked.or_else(rf_win::dock::primary_monitor) else { return };
     let scale = mon.scale();
     let (win, hwnd) = match host_g(cx).win {
         Some(w) => (w, host_g(cx).hwnd),
@@ -707,6 +712,7 @@ impl Panel {
         div()
             .id(("cct", i))
             .relative()
+            .flex_none()
             .when(editing, |d| d.top(px(wob * 0.8)))
             .w(px(lay::tile(tk.gap)))
             .h(px(lay::tile(tk.gap)))
@@ -780,6 +786,7 @@ impl Panel {
         div()
             .id(("ccw", i))
             .relative()
+            .flex_none()
             .when(editing, |d| d.top(px(wob * 0.8)))
             .w(px(width))
             .h(px(height))
@@ -863,7 +870,7 @@ impl Panel {
     fn power_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let tk = self.tk;
         let (text, _) = self.colours();
-        let row = div().flex().flex_row().gap(px(tk.gap)).h(px(lay::POWER_H));
+        let row = div().flex().flex_none().flex_row().gap(px(tk.gap)).h(px(lay::POWER_H));
         if let Some(p) = self.confirm {
             let module = if self.dark { tk.module_dark } else { tk.module_light };
             return row
@@ -971,7 +978,7 @@ impl Panel {
                     this.press(*t, cx);
                 }
             }));
-        Some(div().h(px(sliders_h(tk))).overflow_hidden().flex().flex_col().gap(px(tk.gap)).child(sl).child(row).into_any_element())
+        Some(div().h(px(sliders_h(tk))).flex_none().flex().flex_col().gap(px(tk.gap)).child(sl).child(row).into_any_element())
     }
 }
 
@@ -995,6 +1002,7 @@ impl Render for Panel {
             .flex_col()
             .gap(px(tk.gap))
             .rounded(px(tk.radius_panel))
+            .overflow_hidden()
             .bg(Tint::new(panel.0, f32::from(panel.1) / 255.0).hsla())
             .when(tk.border > 0.0, |d| d.border_1().border_color(Tint::new(text, f32::from(tk.border_alpha) / 255.0).hsla()))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -1038,9 +1046,9 @@ impl Render for Panel {
         } else if self.adding {
             root = root.child(self.sheet(cx));
         } else {
-            let mut grid = div().flex().flex_col().gap(px(tk.gap));
+            let mut grid = div().flex().flex_none().flex_col().gap(px(tk.gap));
             for (r, chunk) in self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().collect::<Vec<_>>().chunks(lay::TILE_COLS).enumerate() {
-                let mut line = div().flex().flex_row().gap(px(tk.gap));
+                let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
                 for (c, t) in chunk.iter().enumerate() {
                     line = line.child(self.tile_view(r * lay::TILE_COLS + c, *t, cx));
                 }
@@ -1054,12 +1062,13 @@ impl Render for Panel {
                 let mut area = div()
                     .id("cc-widgets")
                     .flex()
+                    .flex_none()
                     .flex_col()
                     .gap(px(tk.gap))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.start_hold(None, cx)))
                     .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1));
                 for row in lay::pack(&sizes) {
-                    let mut line = div().flex().flex_row().gap(px(tk.gap));
+                    let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
                     for i in row {
                         line = line.child(self.widget_view(i, &self.widgets[i], cx));
                     }

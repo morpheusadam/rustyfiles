@@ -1791,6 +1791,8 @@ pub struct Settings {
     pub topbar: bool,
     /// The top bar's look: 0 classic, 1 pills, 2 glass, 3 minimal, 4 island (`topbar/template.rs`).
     pub topbar_template: u8,
+    /// One top bar on every monitor (all in the one `--topbar` process). Off: the main monitor only.
+    pub topbar_all_monitors: bool,
     /// The Control Center's look: 0 iOS glass, 1 Material, 2 Rice (`topbar/cc_theme.rs`).
     pub cc_theme: u8,
     /// The Control Center's tiles and widgets in order, as `t:<tile>` and `w:<widget>` (`topbar/cc_layout.rs`). Empty: the default set.
@@ -2374,6 +2376,7 @@ impl Default for Settings {
             dock_start_grow: true,
             topbar: false,
             topbar_template: 1,
+            topbar_all_monitors: false,
             cc_theme: 0,
             cc_layout: Vec::new(),
             cc_hold_ms: 1000,

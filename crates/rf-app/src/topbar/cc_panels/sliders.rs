@@ -178,17 +178,37 @@ impl SlidersSection {
                 .bg(p.module)
                 .child(div().absolute().bottom_0().left_0().w_full().h(relative(frac)).bg(fill))
                 .child(div().absolute().bottom(px(12.)).left_0().w_full().flex().justify_center().child(Icon::new(icon).size(px(22.)).text_color(if frac > 0.12 { rgba(0x1114_18FF).into() } else { icon_color }))),
-            SliderShape::WideBar => div()
-                .id(("ccp-slider", row))
-                .relative()
-                .w_full()
-                .h(px(44.))
-                .overflow_hidden()
-                .rounded(px(22.))
-                .bg(p.module)
-                .child(div().absolute().top_0().left_0().h_full().w(relative(frac)).bg(fill))
-                .child(div().absolute().left(px(12.)).top_0().h_full().flex().items_center().child(Icon::new(icon).size(px(20.)).text_color(if frac > 0.1 { rgba(0x1114_18FF).into() } else { icon_color })))
-                .child(div().absolute().top(px(6.)).left(relative(frac)).ml(px(-18.)).size(px(32.)).rounded_full().bg(fill).border_1().border_color(p.line)),
+            SliderShape::WideBar => {
+                // The fill is its own rounded pill (a clip would cut a rectangle), never narrower than the bar is high so its ends stay round.
+                let on_fill: Hsla = if self.dark { rgba(0x1114_18FF).into() } else { rgba(0xFFFF_FFFF).into() };
+                let name_c = if frac > 0.3 { on_fill } else { p.text };
+                let pct_c = if frac > 0.92 { on_fill } else { p.text };
+                div()
+                    .id(("ccp-slider", row))
+                    .relative()
+                    .w_full()
+                    .h(px(BAR_H))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(p.module)
+                    .child(div().absolute().top_0().left_0().h_full().w(relative(frac)).min_w(px(BAR_H)).rounded_full().bg(fill))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(14.))
+                            .h_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_size(px(t.text_body))
+                            .text_color(name_c)
+                            .child(Icon::new(icon).size(px(18.)).text_color(name_c))
+                            .child(div().child(label.clone())),
+                    )
+                    .child(div().absolute().top_0().right(px(14.)).h_full().flex().items_center().text_size(px(t.text_small)).text_color(pct_c).child(format!("{pct}%")))
+            }
             SliderShape::Hairline => div()
                 .id(("ccp-slider", row))
                 .relative()
@@ -233,6 +253,9 @@ impl SlidersSection {
                 }
             }));
 
+        if t.slider == SliderShape::WideBar {
+            return track.into_any_element();
+        }
         v_flex()
             .gap(px(self.tokens.gap / 2.0 + 2.0))
             .when(!vertical, |d| d.w_full())
@@ -248,6 +271,9 @@ impl SlidersSection {
             .into_any_element()
     }
 }
+
+/// Height of one wide slider bar.
+pub const BAR_H: f32 = 40.0;
 
 impl Render for SlidersSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -269,7 +295,7 @@ impl Render for SlidersSection {
         if t.slider == SliderShape::TallPill {
             h_flex().gap(px(t.gap)).justify_center().children(rows)
         } else {
-            h_flex().child(v_flex().w_full().gap(px(t.gap)).children(rows))
+            v_flex().w_full().gap(px(t.gap)).children(rows)
         }
     }
 }

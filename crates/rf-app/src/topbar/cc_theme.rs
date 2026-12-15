@@ -67,12 +67,12 @@ pub struct Tokens {
 
 pub const IOS: Tokens = Tokens {
     name: "iOS cam",
-    panel_dark: (0x1C1C1E, 150),
-    panel_light: (0xF2F2F7, 170),
-    module_dark: (0x3A3A3C, 130),
-    module_light: (0xFFFFFF, 150),
-    border: 0.5,
-    border_alpha: 40,
+    panel_dark: (0x1A1C26, 224),
+    panel_light: (0xF2F2F7, 230),
+    module_dark: (0x3A3C48, 170),
+    module_light: (0xFFFFFF, 190),
+    border: 1.0,
+    border_alpha: 30,
     glow: 0.0,
     radius_panel: 28.0,
     radius_module: 20.0,
@@ -87,7 +87,7 @@ pub const IOS: Tokens = Tokens {
     system_accent: true,
     accent: 0x0A84FF,
     toggle: ToggleShape::Round,
-    slider: SliderShape::TallPill,
+    slider: SliderShape::WideBar,
     open_ms: 180,
     spring: true,
 };

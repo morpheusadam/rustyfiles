@@ -8,6 +8,8 @@ use super::cc_widgets::Size;
 
 /// The tiles a new user sees, in order. Everything else is added from the sheet.
 pub const DEFAULT_TILES: [&str; 5] = ["wifi", "bluetooth", "airplane", "dnd", "location"];
+/// The widgets a new user sees below the tiles: a wide clock, then weather and the system rings side by side.
+pub const DEFAULT_WIDGETS: [&str; 3] = ["clock", "weather", "rings"];
 
 /// Tiles in a row.
 pub const TILE_COLS: usize = 4;
@@ -18,7 +20,7 @@ pub const POWER_H: f32 = 44.0;
 pub const FOOTER_H: f32 = 36.0;
 pub const HINT_H: f32 = 30.0;
 
-/// The saved list split into tiles and widgets (each in saved order, no repeats). Nothing saved: the default tiles and no widget.
+/// The saved list split into tiles and widgets (each in saved order, no repeats). Nothing saved: the default tiles and widgets.
 pub fn split(saved: &[String]) -> (Vec<String>, Vec<String>) {
     let mut tiles: Vec<String> = Vec::new();
     let mut widgets: Vec<String> = Vec::new();
@@ -35,6 +37,7 @@ pub fn split(saved: &[String]) -> (Vec<String>, Vec<String>) {
     }
     if saved.is_empty() {
         tiles = DEFAULT_TILES.iter().map(|s| s.to_string()).collect();
+        widgets = DEFAULT_WIDGETS.iter().map(|s| s.to_string()).collect();
     }
     (tiles, widgets)
 }
@@ -149,10 +152,10 @@ mod tests {
     }
 
     #[test]
-    fn nothing_saved_is_the_default_tiles_and_no_widget() {
+    fn nothing_saved_is_the_default_tiles_and_widgets() {
         let (t, w) = split(&[]);
         assert_eq!(t, s(&DEFAULT_TILES));
-        assert!(w.is_empty());
+        assert_eq!(w, s(&DEFAULT_WIDGETS));
     }
 
     #[test]

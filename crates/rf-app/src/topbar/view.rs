@@ -378,7 +378,10 @@ impl TopBar {
             Widget::Notify => self.system_button("topbar-notify", "\u{E91C}", t!("Bildirimler").to_string(), None, || {
                 rf_win::dock::triggers::notification_center();
             }),
-            Widget::Quick => self.system_button_with("topbar-quick", "\u{E713}", t!("Hızlı ayarlar").to_string(), None, |_, cx| super::cc_panel::toggle(cx)),
+            Widget::Quick => self.system_button_with("topbar-quick", "\u{E713}", t!("Hızlı ayarlar").to_string(), None, |window, cx| {
+                let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
+                super::cc_panel::toggle(cx, monitor)
+            }),
             Widget::Lock => self.system_button("topbar-lock", "\u{E72E}", t!("Kilitle").to_string(), None, || {
                 let _ = rf_win::dock::power::perform(rf_win::dock::power::Action::Lock);
             }),
