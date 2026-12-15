@@ -60,6 +60,56 @@ pub fn parse(text: &str) -> Config {
     Config { left, persian_date: v.get("persian_date").and_then(|x| x.as_bool()).unwrap_or(false) }
 }
 
+/// The buttons written in Settings, in one line: `label|glyph|command|arguments`, buttons separated by `;`. The glyph is a character
+/// or `\uE722`; arguments are split at spaces (double quotes keep a path with spaces together). A button without a command is skipped.
+pub fn parse_launchers(text: &str) -> Vec<Button> {
+    text.split(';')
+        .filter_map(|item| {
+            let mut f = item.splitn(4, '|').map(str::trim);
+            let (label, glyph, cmd, args) = (f.next()?, f.next().unwrap_or(""), f.next().unwrap_or(""), f.next().unwrap_or(""));
+            if cmd.is_empty() {
+                return None;
+            }
+            Some(Button { label: label.to_string(), glyph: glyph_of(glyph), cmd: cmd.to_string(), args: split_args(args) })
+        })
+        .collect()
+}
+
+/// `\uE722` or `U+E722` to the character; anything else as it is.
+fn glyph_of(text: &str) -> String {
+    let hex = text.strip_prefix("\\u").or_else(|| text.strip_prefix("U+")).unwrap_or("");
+    match u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+        Some(c) if !hex.is_empty() => c.to_string(),
+        _ => text.to_string(),
+    }
+}
+
+fn split_args(text: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
+    for c in text.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut cur));
+                    any = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(cur);
+    }
+    out
+}
+
 /// Starts a program with no console window; a failure is only logged.
 pub fn launch(cmd: &str, args: &[String]) {
     use std::os::windows::process::CommandExt;
@@ -85,6 +135,16 @@ mod tests {
     fn a_bad_file_gives_an_empty_config() {
         assert_eq!(parse("not json"), Config::default());
         assert_eq!(parse("{}"), Config::default());
+    }
+
+    #[test]
+    fn the_one_line_list_is_read() {
+        let v = parse_launchers(r#"Shot|\uE722|wscript.exe|"C:\a b\s.vbs" -x; no command|x|; Plain||notepad.exe"#);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].glyph, "\u{e722}");
+        assert_eq!(v[0].args, vec!["C:\\a b\\s.vbs".to_string(), "-x".to_string()]);
+        assert_eq!(v[1].label, "Plain");
+        assert!(parse_launchers("").is_empty());
     }
 
     #[test]

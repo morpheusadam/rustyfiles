@@ -1,15 +1,16 @@
-//! The top bar's one view: launcher buttons on the left, the clock in the middle, the readings on the right. It draws only when the
-//! once-a-second tick in `mod.rs` hands it something new.
+//! The top bar's one view: the readings of each side in the order the settings give. It draws only when the once-a-second tick in
+//! `mod.rs` hands it something new.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::config::{self, Config};
+use super::config;
+use super::prefs::{Prefs, Widget};
 use crate::dock::look;
 
 #[derive(Default)]
 pub struct TopBar {
-    pub cfg: Config,
+    pub cfg: Prefs,
     pub sample: rf_win::topbar::Sample,
     pub layout: String,
     pub battery: Option<(u8, bool)>,
@@ -28,37 +29,36 @@ pub fn speed(b: u64) -> String {
     }
 }
 
-/// The clock lines for now.
-pub fn clock_lines(persian: bool) -> (String, String) {
-    let now = chrono::Local::now();
-    let time = now.format("%H:%M").to_string();
-    let date = if persian { super::jalali::text(now.date_naive()) } else { now.format("%a %d %b %Y").to_string() };
-    (time, date)
-}
-
 impl TopBar {
-    /// A reading in a slot of fixed width, so the bar does not shift when the digits change; a click opens `open`, if given.
-    fn stat(&self, id: &'static str, width: f32, text: String, open: Option<&'static str>) -> Stateful<Div> {
+    /// The size of a button or a reading's slot: 28 px, or less on a bar too low for it.
+    fn hit(&self) -> f32 {
+        (self.cfg.height - 2.0).min(28.0)
+    }
+
+    /// A reading in a slot of fixed width (at the 12 px text size; it grows with the text), so the bar does not shift when the digits
+    /// change; a click opens `open`, if given.
+    fn stat(&self, id: &'static str, width: f32, text: String, open: Option<&'static str>) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
-        let d = div().id(id).w(px(width)).h(px(28.)).flex().items_center().justify_center().rounded(px(6.)).child(text);
+        let d = div().id(id).w(px(width * self.cfg.font / 12.0)).h(px(self.hit())).flex().items_center().justify_center().rounded(px(6.)).child(text);
         match open {
             Some(exe) => d
                 .cursor_pointer()
                 .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
                 .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
-                .on_click(move |_, _, _| config::launch(exe, &[])),
-            None => d,
+                .on_click(move |_, _, _| config::launch(exe, &[]))
+                .into_any_element(),
+            None => d.into_any_element(),
         }
     }
-}
 
-impl Render for TopBar {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// The icon buttons of the launcher list.
+    fn launchers(&self) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         let font = crate::icons::windows_theme_font_family();
+        let hit = self.hit();
         let buttons: Vec<Stateful<Div>> = self
             .cfg
-            .left
+            .buttons
             .iter()
             .enumerate()
             .map(|(i, b)| {
@@ -67,14 +67,14 @@ impl Render for TopBar {
                 let has_glyph = !b.glyph.is_empty();
                 div()
                     .id(("topbar-button", i))
-                    .w(px(28.))
-                    .h(px(28.))
+                    .w(px(hit))
+                    .h(px(hit))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(px(15.))
+                    .text_size(px(self.cfg.font + 3.0))
                     .when(has_glyph, |d| d.font_family(font))
                     .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
                     .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
@@ -83,23 +83,60 @@ impl Render for TopBar {
                     .child(glyph)
             })
             .collect();
+        div().flex().items_center().gap(px(8.)).children(buttons).into_any_element()
+    }
 
+    /// One reading, or nothing when this machine has none (no battery, no keyboard layout yet).
+    fn widget(&self, w: Widget) -> Option<AnyElement> {
+        let dark = rf_win::accent::system_is_dark();
         let s = self.sample;
-        let net = format!("\u{2193}{} \u{2191}{}", speed(s.down), speed(s.up));
-        let sep = || div().w(px(1.)).h(px(14.)).mx(px(4.)).bg(look::separator(dark).hsla());
-        let mut right = div().flex_1().flex().items_center().justify_end().gap(px(8.));
-        right = right
-            .child(self.stat("topbar-cpu", 64., format!("CPU {}%", s.cpu), Some("taskmgr.exe")))
-            .child(self.stat("topbar-ram", 64., format!("RAM {}%", s.ram), Some("taskmgr.exe")))
-            .child(sep())
-            .child(self.stat("topbar-net", 112., net, None));
-        if !self.layout.is_empty() {
-            right = right.child(sep()).child(self.stat("topbar-lang", 32., self.layout.clone(), None));
-        }
-        if let Some((pct, charging)) = self.battery {
-            right = right.child(sep()).child(self.stat("topbar-battery", 56., format!("{}{pct}%", if charging { "+" } else { "" }), None));
-        }
+        Some(match w {
+            Widget::Launchers => (!self.cfg.buttons.is_empty()).then(|| self.launchers())?,
+            Widget::Clock => div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(self.time.clone())
+                .children((!self.date.is_empty()).then(|| div().text_color(look::text_secondary(dark).hsla()).child(self.date.clone())))
+                .into_any_element(),
+            Widget::Cpu => self.stat("topbar-cpu", 64., format!("CPU {}%", s.cpu), Some("taskmgr.exe")),
+            Widget::Ram => self.stat("topbar-ram", 64., format!("RAM {}%", s.ram), Some("taskmgr.exe")),
+            Widget::Net => self.stat("topbar-net", 112., format!("\u{2193}{} \u{2191}{}", speed(s.down), speed(s.up)), None),
+            Widget::Lang => (!self.layout.is_empty()).then(|| self.stat("topbar-lang", 32., self.layout.clone(), None))?,
+            Widget::Battery => {
+                let (pct, charging) = self.battery?;
+                self.stat("topbar-battery", 56., format!("{}{pct}%", if charging { "+" } else { "" }), None)
+            }
+        })
+    }
 
+    /// One side: its readings with a thin separator between neighbours.
+    fn side(&self, widgets: &[Widget], grow: bool, end: bool) -> Div {
+        let dark = rf_win::accent::system_is_dark();
+        let mut side = div().flex().items_center().gap(px(8.));
+        if grow {
+            side = side.flex_1();
+        }
+        if end {
+            side = side.justify_end();
+        }
+        let mut first = true;
+        for w in widgets {
+            let Some(el) = self.widget(*w) else { continue };
+            if !first {
+                side = side.child(div().w(px(1.)).h(px(14.)).mx(px(4.)).bg(look::separator(dark).hsla()));
+            }
+            first = false;
+            side = side.child(el);
+        }
+        side
+    }
+}
+
+impl Render for TopBar {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = rf_win::accent::system_is_dark();
+        let plan = self.cfg.plan.clone();
         div()
             .size_full()
             .flex()
@@ -107,9 +144,9 @@ impl Render for TopBar {
             .px(px(12.))
             .bg(look::fallback_fill(dark).hsla())
             .text_color(look::text(dark).hsla())
-            .text_size(px(12.))
-            .child(div().flex_1().flex().items_center().gap(px(8.)).children(buttons))
-            .child(div().flex().items_center().gap(px(8.)).child(self.time.clone()).child(div().text_color(look::text_secondary(dark).hsla()).child(self.date.clone())))
-            .child(right)
+            .text_size(px(self.cfg.font))
+            .child(self.side(&plan.left, true, false))
+            .child(self.side(&plan.middle, false, false))
+            .child(self.side(&plan.right, true, true))
     }
 }

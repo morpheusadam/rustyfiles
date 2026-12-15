@@ -1786,6 +1786,34 @@ pub struct Settings {
     pub dock_start_grow: bool,
     /// The top bar (`topbar/`, `rustyfiles --topbar`): launcher buttons, clock and the machine's readings along the top of the screen. Off by default.
     pub topbar: bool,
+    /// Height of the top bar in logical pixels.
+    pub topbar_height: u8,
+    /// Text size of the top bar in logical pixels.
+    pub topbar_font: u8,
+    /// The top bar clock counts 24 hours (off: 12 hours with AM/PM).
+    pub topbar_clock24: bool,
+    /// The top bar shows the Gregorian date.
+    pub topbar_date_gregorian: bool,
+    /// The top bar shows the Jalali (Persian) date.
+    pub topbar_date_jalali: bool,
+    /// The top bar dates start with the weekday.
+    pub topbar_date_weekday: bool,
+    /// The top bar launcher buttons as one line: `label|glyph|command|arguments`, buttons separated by `;` (see `topbar/config.rs`). Empty: the buttons of topbar.json.
+    pub topbar_launchers: String,
+    /// Where the top bar shows launchers: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_launchers: u8,
+    /// Where the top bar shows clock: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_clock: u8,
+    /// Where the top bar shows cpu: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_cpu: u8,
+    /// Where the top bar shows ram: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_ram: u8,
+    /// Where the top bar shows net: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_net: u8,
+    /// Where the top bar shows lang: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_lang: u8,
+    /// Where the top bar shows battery: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_battery: u8,
     /// How big the whole dock is (small / medium / large / extra large; medium is the dock as it always was).
     pub dock_size: crate::dock::size_pref::DockSizePref,
     /// A dock on every monitor, not only the primary one (on by default; the dock itself is opt-in). The other
@@ -2307,6 +2335,20 @@ impl Default for Settings {
             // on: the Start panel grows out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
             topbar: false,
+            topbar_height: 30,
+            topbar_font: 12,
+            topbar_clock24: true,
+            topbar_date_gregorian: true,
+            topbar_date_jalali: false,
+            topbar_date_weekday: true,
+            topbar_launchers: String::new(),
+            topbar_w_launchers: 11,
+            topbar_w_clock: 21,
+            topbar_w_cpu: 31,
+            topbar_w_ram: 32,
+            topbar_w_net: 33,
+            topbar_w_lang: 34,
+            topbar_w_battery: 35,
             dock_size: Default::default(),
             dock_all_monitors: true,
             dock_apps_where: DockAppsWhere::All,

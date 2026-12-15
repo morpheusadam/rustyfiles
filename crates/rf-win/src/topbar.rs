@@ -91,7 +91,9 @@ fn octets() -> (u64, u64) {
         let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
         for r in rows {
             // IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_WWANPP, IF_TYPE_WWANPP2; operational status 1 = up
-            if r.OperStatus.0 == 1 && matches!(r.Type, 6 | 71 | 243 | 244) {
+            // (HardwareInterface, bit 0 of the flags: a card, not a virtual switch, VPN or loopback adapter that would count the same bytes again)
+            let hardware = r.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
+            if hardware && r.OperStatus.0 == 1 && matches!(r.Type, 6 | 71 | 243 | 244) {
                 rx = rx.saturating_add(r.InOctets);
                 tx = tx.saturating_add(r.OutOctets);
             }

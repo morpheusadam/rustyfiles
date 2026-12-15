@@ -637,6 +637,147 @@ pub(crate) fn entries() -> Vec<Entry> {
             Some(t!("Ekranın üstüne ince bir çubuk koyar: solda kendi başlatma düğmeleriniz (topbar.json), ortada saat ve tarih, sağda işlemci, bellek, ağ hızı, klavye düzeni ve pil. Ekranda bir görev çubuğu gibi yer ayırır.")),
             Control::Switch(|s| s.topbar, |s, v| s.topbar = v),
         ),
+        // the top bar: where each reading sits, how it looks, its own launcher buttons (`topbar/`)
+        e(
+            "topbar-w-launchers",
+            "topbar_w_launchers",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: başlatma düğmeleri"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_launchers, |s, v| s.topbar_w_launchers = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-clock",
+            "topbar_w_clock",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: saat ve tarih"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_clock, |s, v| s.topbar_w_clock = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-cpu",
+            "topbar_w_cpu",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: işlemci"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_cpu, |s, v| s.topbar_w_cpu = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-ram",
+            "topbar_w_ram",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: bellek"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_ram, |s, v| s.topbar_w_ram = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-net",
+            "topbar_w_net",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: ağ hızı"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_net, |s, v| s.topbar_w_net = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-lang",
+            "topbar_w_lang",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: klavye düzeni"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_lang, |s, v| s.topbar_w_lang = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-battery",
+            "topbar_w_battery",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: pil"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_battery, |s, v| s.topbar_w_battery = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-height",
+            "topbar_height",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: yükseklik"),
+            Some(t!("Çubuğun yüksekliği (piksel). Değişince ayrılan şerit de değişir.")),
+            Control::Pick(|s| s.topbar_height, |s, v| s.topbar_height = v, crate::topbar::height_choices),
+        ),
+        e(
+            "topbar-font",
+            "topbar_font",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: yazı boyutu"),
+            Some(t!("Çubuktaki yazıların boyutu (piksel).")),
+            Control::Pick(|s| s.topbar_font, |s, v| s.topbar_font = v, crate::topbar::font_choices),
+        ),
+        e(
+            "topbar-clock24",
+            "topbar_clock24",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: 24 saat"),
+            Some(t!("Açık: 14:30. Kapalı: 2:30 PM.")),
+            Control::Switch(|s| s.topbar_clock24, |s, v| s.topbar_clock24 = v),
+        ),
+        e(
+            "topbar-date-gregorian",
+            "topbar_date_gregorian",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: miladi tarih"),
+            Some(t!("Saatin yanında miladi tarihi gösterir.")),
+            Control::Switch(|s| s.topbar_date_gregorian, |s, v| s.topbar_date_gregorian = v),
+        ),
+        e(
+            "topbar-date-jalali",
+            "topbar_date_jalali",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: Celali (İran) tarihi"),
+            Some(t!("Saatin yanında İran takvimindeki tarihi Latin harfleriyle gösterir.")),
+            Control::Switch(|s| s.topbar_date_jalali, |s, v| s.topbar_date_jalali = v),
+        ),
+        e(
+            "topbar-date-weekday",
+            "topbar_date_weekday",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: hafta günü"),
+            Some(t!("Tarihlerin başında hafta gününün adını gösterir.")),
+            Control::Switch(|s| s.topbar_date_weekday, |s, v| s.topbar_date_weekday = v),
+        ),
+        e(
+            "topbar-launchers",
+            "topbar_launchers",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: başlatma düğmesi listesi"),
+            None,
+            Control::Apps(|s| s.topbar_launchers.as_str(), |s, v| s.topbar_launchers = v),
+        ),
         // ---- SOL ADA
         e(
             "dock-own-start",
@@ -1293,7 +1434,11 @@ fn live_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
         // (the window is titled with the row's own title, which holds the example: the list needs no text of its own)
         Control::Apps(get, set) => {
             // (two rows use this control: each has a clear button and an example of its own)
-            let (clear_id, example) = if e.id == "dock-fullscreen-ignored-apps" { ("dock-fullscreen-ignored-apps-clear", "FL64.exe, Lightshot.exe") } else { ("dock-ignored-apps-clear", "chrome.exe, Spotify") };
+            let (clear_id, example) = match e.id {
+                "dock-fullscreen-ignored-apps" => ("dock-fullscreen-ignored-apps-clear", "FL64.exe, Lightshot.exe"),
+                "topbar-launchers" => ("topbar-launchers-clear", "Snip|\\uE722|snippingtool.exe; Notes|\\uE70B|notepad.exe|C:\\todo.txt"),
+                _ => ("dock-ignored-apps-clear", "chrome.exe, Spotify"),
+            };
             text_editor(e.id, p, get(s), set, clear_id, e.title, None, example.to_string())
         }
         Control::Calendar(get, set) => text_editor(
@@ -1532,7 +1677,7 @@ mod tests {
         assert_eq!(secs, Section::ALL.to_vec(), "an empty section would be a heading with nothing under it");
         // the sections hold what the page promises
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow", "topbar"]);
+        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow", "topbar", "topbar_w_launchers", "topbar_w_clock", "topbar_w_cpu", "topbar_w_ram", "topbar_w_net", "topbar_w_lang", "topbar_w_battery", "topbar_height", "topbar_font", "topbar_clock24", "topbar_date_gregorian", "topbar_date_jalali", "topbar_date_weekday", "topbar_launchers"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_icon", "dock_start_main_only", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_win_search", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hyperisland", "dock_hover_previews", "dock_preview_middle_close", "dock_app_menu", "dock_thin_when_maximized", "dock_keep_thin_on_hover", "dock_compact_when_thin", "dock_window_titles", "dock_apps_where", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_show_task_manager", "dock_running_divider", "dock_app_badges", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_volume_preview_sound", "dock_volume_mixer", "dock_own_calendar", "dock_calendar_url", "dock_own_notifications", "dock_battery_level", "dock_clock_seconds", "dock_language_hint"]);

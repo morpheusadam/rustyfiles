@@ -4,13 +4,17 @@
 //! It is its own process, as the dock is (`rustyfiles.exe --topbar`, its own single-instance group). Settings -> Dock ("Top bar")
 //! starts and stops it (`sync`); the main rustyfiles starts it at sign-in when the switch is on (`start_if_wanted`). It reserves its
 //! band like a taskbar (`rf_win::topbar::reserve_top`), so maximised windows stay below it. Everything it shows comes from one
-//! timer that fires once a second; the buttons come from `topbar.json` (see `config`), which is read again when it changes.
+//! timer that fires once a second. What it shows and where (`prefs`) comes from the settings (Settings -> Dock -> Top bar), which it
+//! reads again on `reload`; the launcher buttons may also come from `topbar.json` (see `config`), read again when it changes.
 //!
 //! The pipe takes one word per line: `ping`, `reload` (read the file again now), `stop`.
 
 mod config;
 mod jalali;
+mod prefs;
 mod view;
+
+pub(crate) use prefs::{font_choices, height_choices, slot_choices};
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -27,9 +31,6 @@ pub const ARG: &str = "--topbar";
 
 /// The single-instance group of the top bar.
 const APP: &str = "rustyfiles-topbar";
-
-/// The bar's height in logical pixels.
-const HEIGHT: f32 = 30.0;
 
 /// Whether this process is the top bar (set from `--topbar`).
 pub fn is_process() -> bool {
@@ -107,17 +108,17 @@ fn start_process() -> std::io::Result<()> {
 }
 
 /// The band to ask for on the primary monitor: its rectangle (device px) and the bar's height in device px.
-fn target() -> Option<((i32, i32, i32, i32), i32, f32)> {
+fn target(height: f32) -> Option<((i32, i32, i32, i32), i32, f32)> {
     let m = rf_win::dock::primary_monitor()?;
     let scale = m.scale();
-    let h = ((HEIGHT * scale).round() as i32).max(1);
+    let h = ((height * scale).round() as i32).max(1);
     Some(((m.rect.left, m.rect.top, m.rect.right, m.rect.bottom), h, scale))
 }
 
 /// Styles the window, reserves the band and puts the window on it. False: no monitor.
-fn place_bar(hwnd: isize, styled: &Cell<bool>) -> bool {
+fn place_bar(hwnd: isize, styled: &Cell<bool>, height: f32) -> bool {
     use rf_win::dock::layout::Rect;
-    let Some((mon, h, _)) = target() else { return false };
+    let Some((mon, h, _)) = target(height) else { return false };
     if !styled.get() {
         if let Err(e) = rf_win::dock::island::make_island(hwnd) {
             log::warn!("topbar: cannot style the window: {e:#}");
@@ -131,13 +132,15 @@ fn place_bar(hwnd: isize, styled: &Cell<bool>) -> bool {
 
 /// The top bar process's start (called once, after the application is running).
 pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
-    let Some((mon, h, scale)) = target() else {
+    let settings = Settings::load_readonly().unwrap_or_default();
+    let file = config::load();
+    let prefs = prefs::build(&settings, &file);
+    let Some((mon, h, scale)) = target(prefs.height) else {
         log::error!("topbar: this session has no monitor");
         cx.quit();
         return;
     };
-    let cfg = config::load();
-    let (time, date) = view::clock_lines(cfg.persian_date);
+    let (time, date) = prefs.clock.lines();
     let (x, y, w, hh) = (mon.0 as f32 / scale, mon.1 as f32 / scale, (mon.2 - mon.0) as f32 / scale, h as f32 / scale);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(hh))))),
@@ -153,7 +156,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         inactive_frame_interval: None,
         ..Default::default()
     };
-    let first = view::TopBar { cfg: cfg.clone(), time, date, ..Default::default() };
+    let first = view::TopBar { cfg: prefs.clone(), time, date, ..Default::default() };
     let handle = match cx.open_window(opts, move |_, cx| cx.new(|_| first)) {
         Ok(h) => h,
         Err(e) => {
@@ -193,11 +196,12 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         let styled = Cell::new(false);
         // (window messages follow a move: not from inside the update that opened the window)
         cx.background_executor().timer(Duration::from_millis(150)).await;
-        place_bar(hwnd, &styled);
+        place_bar(hwnd, &styled, prefs.height);
         let mut sampler = rf_win::topbar::Sampler::new();
-        let mut file = config::stamp();
-        let mut cfg = cfg;
-        let mut last_target = target().map(|t| t.0);
+        let mut stamp = config::stamp();
+        let mut settings = settings;
+                let mut cfg = prefs;
+        let mut last_target = target(cfg.height).map(|t| (t.0, t.1));
         let mut n: u32 = 0;
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -207,22 +211,28 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 break;
             }
             n = n.wrapping_add(1);
-            if reload.replace(false) || config::stamp() != file {
-                file = config::stamp();
-                cfg = config::load();
+            let settings_changed = reload.replace(false);
+            if settings_changed || config::stamp() != stamp {
+                stamp = config::stamp();
+                let file_cfg = config::load();
+                if settings_changed && let Some(s) = Settings::load_readonly() {
+                    settings = s;
+                }
+                cfg = prefs::build(&settings, &file_cfg);
             }
-            // another monitor arrangement, or another scale: ask for the band again
-            if n % 5 == 0 {
-                let now = target().map(|t| t.0);
-                if now != last_target {
+            // another monitor arrangement, scale or height, or a window that took the band (the shell tells a bar with
+            // ABN_POSCHANGED, which this window has no callback for): ask for the band again
+            if n % 5 == 0 || settings_changed {
+                let now = target(cfg.height).map(|t| (t.0, t.1));
+                if now != last_target || n % 5 == 0 {
                     last_target = now;
-                    place_bar(hwnd, &styled);
+                    place_bar(hwnd, &styled, cfg.height);
                 }
             }
             let sample = sampler.sample();
             let layout = rf_win::topbar::layout_code();
             let battery = rf_win::topbar::battery();
-            let (time, date) = view::clock_lines(cfg.persian_date);
+            let (time, date) = cfg.clock.lines();
             let cfg_now = cfg.clone();
             let alive = cx.update(|cx| {
                 handle
