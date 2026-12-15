@@ -15,6 +15,8 @@ pub struct TopBar {
     pub sample: rf_win::topbar::Sample,
     pub layout: String,
     pub battery: Option<(u8, bool)>,
+    /// Virtual desktops: how many, and which one (from 0) is in front.
+    pub desktops: Option<(usize, usize)>,
     pub time: String,
     pub date: String,
 }
@@ -110,6 +112,40 @@ impl TopBar {
             .into_any_element()
     }
 
+    /// One dot for each virtual desktop, the one in front drawn wider. A click goes to that desktop, the plus adds one and a right
+    /// click opens Task View.
+    fn desktops_row(&self) -> Option<AnyElement> {
+        let (count, at) = self.desktops?;
+        let dark = rf_win::accent::system_is_dark();
+        let hit = self.hit();
+        let dots = (0..count).map(|i| {
+            let here = i == at;
+            let tint = if here { look::text(dark) } else { look::text_secondary(dark) };
+            div()
+                .id(("topbar-desktop", i))
+                .h(px(hit))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
+                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{} {}", t!("Masaüstü"), i + 1)).build(w, cx))
+                .on_click(move |_, _, _| {
+                    rf_win::topbar::switch_desktop(at, i);
+                })
+                .on_mouse_down(MouseButton::Right, |_, _, _| {
+                    rf_win::dock::triggers::send(&rf_win::dock::triggers::win_chord(Some(0x09)));
+                })
+                .child(div().w(px(if here { 18. } else { 8. })).h(px(8.)).rounded(px(4.)).bg(tint.hsla()))
+        });
+        let add = self.system_button("topbar-desktop-add", "\u{E710}", t!("Yeni masaüstü").to_string(), || {
+            rf_win::topbar::new_desktop();
+        });
+        Some(div().flex().items_center().gap(px(2.)).children(dots).child(add).into_any_element())
+    }
+
     /// One reading, or nothing when this machine has none (no battery, no keyboard layout yet).
     fn widget(&self, w: Widget) -> Option<AnyElement> {
         let dark = rf_win::accent::system_is_dark();
@@ -135,6 +171,10 @@ impl TopBar {
             }),
             Widget::Lock => self.system_button("topbar-lock", "\u{E72E}", t!("Kilitle").to_string(), || {
                 let _ = rf_win::dock::power::perform(rf_win::dock::power::Action::Lock);
+            }),
+            Widget::Desktops => self.desktops_row()?,
+            Widget::TaskView => self.system_button("topbar-taskview", "\u{E7C4}", t!("Görev görünümü").to_string(), || {
+                rf_win::dock::triggers::send(&rf_win::dock::triggers::win_chord(Some(0x09)));
             }),
             Widget::Power => self.system_button("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), || {
                 rf_win::dock::triggers::power_user_menu();

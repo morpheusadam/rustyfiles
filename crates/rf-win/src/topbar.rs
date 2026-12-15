@@ -122,6 +122,71 @@ pub fn battery() -> Option<(u8, bool)> {
     Some((b.percent?, b.charging))
 }
 
+/// One binary value of the current user's registry, `None` when it is not there.
+fn reg_binary(key: &str, value: &str) -> Option<Vec<u8>> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
+    let (key, value) = (crate::wide::wide(key), crate::wide::wide(value));
+    let (key, value) = (windows::core::PCWSTR(key.as_ptr()), windows::core::PCWSTR(value.as_ptr()));
+    let mut len = 0u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, value, RRF_RT_REG_BINARY, None, None, Some(&mut len)) }.ok().ok()?;
+    let mut buf = vec![0u8; len as usize];
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, value, RRF_RT_REG_BINARY, None, Some(buf.as_mut_ptr().cast()), Some(&mut len)) }.ok().ok()?;
+    buf.truncate(len as usize);
+    Some(buf)
+}
+
+/// The virtual desktops: how many there are and which one (counted from 0) is in front. Read from the registry, where the shell keeps
+/// the list in order (a documented place, unlike the desktop COM interfaces); `None` when Windows has not written it yet.
+pub fn desktops() -> Option<(usize, usize)> {
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    let base = r"Software\Microsoft\Windows\CurrentVersion\Explorer";
+    let mut session = 0u32;
+    let _ = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
+    for key in [format!(r"{base}\VirtualDesktops"), format!(r"{base}\SessionInfo\{session}\VirtualDesktops")] {
+        let Some(ids) = reg_binary(&key, "VirtualDesktopIDs") else { continue };
+        if ids.is_empty() || ids.len() % 16 != 0 {
+            continue;
+        }
+        let count = ids.len() / 16;
+        let current = reg_binary(&key, "CurrentVirtualDesktop").filter(|c| c.len() == 16);
+        let at = current.and_then(|c| ids.chunks(16).position(|id| id == c.as_slice())).unwrap_or(0);
+        return Some((count, at));
+    }
+    None
+}
+
+/// Moves to another virtual desktop: Ctrl+Win+Left or Right as many times as the two positions differ.
+pub fn switch_desktop(from: usize, to: usize) -> bool {
+    use crate::dock::triggers::{KeyStep, VK_LWIN, send};
+    const VK_CONTROL: u16 = 0x11;
+    if from == to {
+        return true;
+    }
+    let key = if to > from { 0x27 } else { 0x25 };
+    let mut steps = vec![KeyStep { vk: VK_CONTROL, up: false }, KeyStep { vk: VK_LWIN, up: false }];
+    for _ in 0..from.abs_diff(to) {
+        steps.push(KeyStep { vk: key, up: false });
+        steps.push(KeyStep { vk: key, up: true });
+    }
+    steps.push(KeyStep { vk: VK_LWIN, up: true });
+    steps.push(KeyStep { vk: VK_CONTROL, up: true });
+    send(&steps)
+}
+
+/// A new virtual desktop (Ctrl+Win+D); Windows goes to it.
+pub fn new_desktop() -> bool {
+    use crate::dock::triggers::{KeyStep, VK_LWIN, send};
+    send(&[
+        KeyStep { vk: 0x11, up: false },
+        KeyStep { vk: VK_LWIN, up: false },
+        KeyStep { vk: 0x44, up: false },
+        KeyStep { vk: 0x44, up: true },
+        KeyStep { vk: VK_LWIN, up: true },
+        KeyStep { vk: 0x11, up: true },
+    ])
+}
+
 fn data(hwnd: isize) -> APPBARDATA {
     APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: HWND(hwnd as *mut _), ..Default::default() }
 }
