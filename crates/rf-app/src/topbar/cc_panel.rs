@@ -9,12 +9,16 @@
 //! Add sheet lists what is left. Wi-Fi and Bluetooth are the exception: a hold there (0.45 s) opens their detail view instead.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::assets::IconName as L;
+use gpui_kit::component::Icon;
 use gpui_kit::*;
 use rf_win::dock::layout::Rect;
 use rf_win::dock::power::{Action, perform};
+use rf_win::sysstatus::media::{self, MediaSession, Transport};
 
 use super::cc_layout::{self as lay, Plan};
 use super::cc_panels::{BAR_H, BtPanel, SlidersSection, WifiPanel};
@@ -166,6 +170,7 @@ enum Detail {
 enum Pw {
     Lock,
     Sleep,
+    SignOut,
     Restart,
     Shutdown,
 }
@@ -175,6 +180,7 @@ impl Pw {
         match self {
             Pw::Lock => Action::Lock,
             Pw::Sleep => Action::Sleep,
+            Pw::SignOut => Action::SignOut,
             Pw::Restart => Action::Restart,
             Pw::Shutdown => Action::Shutdown,
         }
@@ -246,6 +252,9 @@ struct Panel {
     detail: Option<Detail>,
     /// A detail view asked for by a long press; built at the next draw, which has the window it needs.
     want: Option<&'static str>,
+    /// The media source, subscribed while the panel is open only.
+    media: Option<media::Media>,
+    now: Arc<Mutex<Option<MediaSession>>>,
 }
 
 impl Panel {
@@ -280,6 +289,8 @@ impl Panel {
             sliders: None,
             detail: None,
             want: None,
+            media: None,
+            now: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -326,6 +337,12 @@ impl Panel {
             s.on_open(cx);
         });
         self.sliders = Some(sl);
+        let now = self.now.clone();
+        self.media = Some(media::subscribe(move |snap| {
+            if let Ok(mut g) = now.lock() {
+                *g = snap.session.clone();
+            }
+        }));
         self.open = true;
         self.session += 1;
         self.refresh(cx);
@@ -339,6 +356,10 @@ impl Panel {
         self.want = None;
         if let Some(sl) = self.sliders.take() {
             sl.update(cx, |s, cx| s.on_close(cx));
+        }
+        self.media = None;
+        if let Ok(mut g) = self.now.lock() {
+            *g = None;
         }
         self.drop_detail(window, cx);
         if self.dirty {
@@ -421,9 +442,7 @@ impl Panel {
                         if !p.open || p.session != session {
                             return false;
                         }
-                        if !p.widgets.is_empty() {
-                            cx.notify();
-                        }
+                        cx.notify();
                         true
                     })
                     .unwrap_or(false);
@@ -836,16 +855,18 @@ impl Panel {
         let tk = self.tk;
         let dark = self.dark;
         let module = if dark { tk.module_dark } else { tk.module_light };
+        let red = p == Pw::Shutdown;
         div()
             .id(id)
-            .flex_1()
+            .w(px(lay::POWER_H))
             .h(px(lay::POWER_H))
+            .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(tk.radius_module))
-            .bg(Tint::new(module.0, f32::from(module.1) / 255.0).hsla())
-            .text_color(Tint::new(text, 1.0).hsla())
+            .rounded(px(lay::POWER_H / 2.0))
+            .bg(if red { Tint::new(0xE5484D, 1.0).hsla() } else { Tint::new(module.0, f32::from(module.1) / 255.0).hsla() })
+            .text_color(if red { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
             .text_size(px(18.))
             .font_family(crate::icons::windows_theme_font_family())
             .cursor_pointer()
@@ -863,7 +884,7 @@ impl Panel {
                     run_power(p);
                 }
             }))
-            .child(glyph)
+            .child(if glyph.is_empty() { Icon::new(L::LogOut).size(px(18.)).into_any_element() } else { glyph.into_any_element() })
             .into_any_element()
     }
 
@@ -890,7 +911,9 @@ impl Panel {
                 }))
                 .into_any_element();
         }
-        row.child(self.power_button("cc-lock", "\u{E72E}", crate::t!("Kilitle"), Pw::Lock, cx))
+        row.justify_between()
+            .child(self.power_button("cc-lock", "\u{E72E}", crate::t!("Kilitle"), Pw::Lock, cx))
+            .child(self.power_button("cc-signout", "", crate::t!("Oturumu kapat"), Pw::SignOut, cx))
             .child(self.power_button("cc-sleep", "\u{E708}", crate::t!("Uyku"), Pw::Sleep, cx))
             .child(self.power_button("cc-restart", "\u{E777}", crate::t!("Yeniden başlat"), Pw::Restart, cx))
             .child(self.power_button("cc-off", "\u{E7E8}", crate::t!("Bilgisayarı kapat"), Pw::Shutdown, cx))
@@ -940,6 +963,126 @@ impl Panel {
             col = col.child(div().p(px(12.)).text_size(px(tk.text_body)).text_color(Tint::new(muted, 1.0).hsla()).child(crate::t!("Eklenecek bir şey kalmadı")));
         }
         col.into_any_element()
+    }
+
+    /// The top row of the resting panel: the connectivity card (four round buttons) and the Now Playing card, two squares.
+    fn top_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tk = self.tk;
+        let side = lay::cell(tk.gap);
+        let module = if self.dark { tk.module_dark } else { tk.module_light };
+        let mut col = div().w(px(side)).h(px(side)).flex_none().flex().flex_col().justify_between().p(px(14.)).rounded(px(tk.radius_module)).bg(Tint::new(module.0, f32::from(module.1) / 255.0).hsla());
+        let list: Vec<Tile> = self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().take(4).collect();
+        for (r, pair) in list.chunks(2).enumerate() {
+            let mut line = div().flex().flex_row().justify_between();
+            for (c, t) in pair.iter().enumerate() {
+                line = line.child(self.round_tile(r * 2 + c, *t, cx));
+            }
+            col = col.child(line);
+        }
+        div().flex().flex_none().flex_row().gap(px(tk.gap)).child(col).child(self.now_playing(side, cx)).into_any_element()
+    }
+
+    fn round_tile(&self, i: usize, t: Tile, cx: &mut Context<Self>) -> AnyElement {
+        let (text, _) = self.colours();
+        let on = self.states.get(t.id).copied().flatten() == Some(true);
+        let known = !t.is_switch() || self.states.contains_key(t.id);
+        let missing = t.is_switch() && matches!(self.states.get(t.id), Some(None));
+        let on_c = if t.id == "dnd" { 0x5E5CE6 } else { self.accent };
+        let id: &'static str = t.id;
+        let tip = t.title;
+        div()
+            .id(("cc-round", i))
+            .w(px(62.))
+            .h(px(62.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(31.))
+            .bg(if on { Tint::new(on_c, 1.0).hsla() } else { Tint::new(0xFFFFFF, 0.14).hsla() })
+            .text_color(if on { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
+            .text_size(px(24.))
+            .font_family(crate::icons::windows_theme_font_family())
+            .when(!known || missing, |d| d.opacity(0.5))
+            .cursor_pointer()
+            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip).to_string()).build(w, cx))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| this.start_hold(Some(id), cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if std::mem::take(&mut this.fired) || this.editing {
+                    return;
+                }
+                this.press(t, cx);
+            }))
+            .child(t.glyph)
+            .into_any_element()
+    }
+
+    fn now_playing(&self, side: f32, cx: &mut Context<Self>) -> AnyElement {
+        let tk = self.tk;
+        let session = self.now.lock().ok().and_then(|g| g.clone());
+        let active = session.is_some();
+        let (title, artist, playing) = match &session {
+            Some(s) => (s.title.clone(), s.artist.clone(), s.playing),
+            None => (crate::t!("Çalan yok").to_string(), String::new(), false),
+        };
+        let white = Tint::new(0xFFFFFF, 1.0).hsla();
+        let ctl = |id: &'static str, glyph: &'static str, t: Transport, big: bool, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .w(px(if big { 40. } else { 34. }))
+                .h(px(if big { 40. } else { 34. }))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(20.))
+                .text_size(px(if big { 22. } else { 18. }))
+                .text_color(white)
+                .font_family(crate::icons::windows_theme_font_family())
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
+                    if let Some(m) = &this.media {
+                        m.transport(t);
+                    }
+                }))
+                .child(glyph)
+        };
+        div()
+            .id("cc-now")
+            .w(px(side))
+            .h(px(side))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .p(px(14.))
+            .rounded(px(tk.radius_module))
+            .bg(Tint::new(0x7B4FD8, 1.0).hsla())
+            .text_color(white)
+            .when(!active, |d| d.opacity(0.55))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.start_hold(None, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().text_size(px(tk.text_body + 2.0)).font_weight(FontWeight::BOLD).truncate().child(title))
+                    .child(div().text_size(px(tk.text_small)).text_color(Tint::new(0xFFFFFF, 0.7).hsla()).truncate().child(artist)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .when(active, |d| {
+                        d.child(ctl("cc-prev", "\u{E892}", Transport::Previous, false, cx))
+                            .child(ctl("cc-play", if playing { "\u{E769}" } else { "\u{E768}" }, Transport::PlayPause, true, cx))
+                            .child(ctl("cc-next", "\u{E893}", Transport::Next, false, cx))
+                    }),
+            )
+            .into_any_element()
     }
 
     /// The sliders (brightness, volume) with the auto-brightness switch under them.
@@ -1047,6 +1190,9 @@ impl Render for Panel {
             root = root.child(self.sheet(cx));
         } else {
             let mut grid = div().flex().flex_none().flex_col().gap(px(tk.gap));
+            if !self.editing {
+                root = root.child(self.top_row(cx));
+            }
             for (r, chunk) in self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().collect::<Vec<_>>().chunks(lay::TILE_COLS).enumerate() {
                 let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
                 for (c, t) in chunk.iter().enumerate() {
@@ -1054,7 +1200,9 @@ impl Render for Panel {
                 }
                 grid = grid.child(line);
             }
-            root = root.child(grid);
+            if self.editing {
+                root = root.child(grid);
+            }
             if let Some(s) = self.sliders_slot(&ctx, cx) {
                 root = root.child(s);
             }

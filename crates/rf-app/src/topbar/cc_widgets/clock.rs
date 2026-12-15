@@ -30,17 +30,19 @@ impl CcWidget for Clock {
     }
 
     fn size(&self) -> Size {
-        Size::Wide
+        Size::Small
     }
 
     fn render(&self, ctx: &Ctx) -> AnyElement {
         let look = Look::new(ctx);
         let (time, greg, jal) = lines(chrono::Local::now().naive_local());
         look.module()
-            .items_center()
+            .items_start()
             .justify_center()
+            .px(px(16.))
             .child(look.big(time))
-            .child(div().flex().gap(px(look.tk.gap)).child(look.small(greg)).child(look.small(jal)))
+            .child(look.small(greg))
+            .child(look.small(jal))
             .into_any_element()
     }
 

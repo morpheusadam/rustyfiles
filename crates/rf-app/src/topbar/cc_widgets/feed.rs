@@ -133,7 +133,7 @@ impl CcWidget for Feed {
     }
 
     fn size(&self) -> Size {
-        Size::Medium
+        Size::Wide
     }
 
     fn render(&self, ctx: &Ctx) -> AnyElement {

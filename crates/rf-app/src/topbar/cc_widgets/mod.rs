@@ -79,10 +79,10 @@ pub trait CcWidget {
 /// Every widget the Add-widget sheet offers: id, title, size and a constructor. The widgets agent appends here.
 pub type Make = fn() -> Box<dyn CcWidget>;
 pub const REGISTRY: &[(&str, &str, Size, Make)] = &[
-    ("clock", "Saat", Size::Wide, clock::make),
+    ("clock", "Saat", Size::Small, clock::make),
     ("calendar", "Takvim", Size::Medium, calendar::make),
     ("weather", "Hava durumu", Size::Small, weather::make),
-    ("feed", "Haberler", Size::Medium, feed::make),
+    ("feed", "Haberler", Size::Wide, feed::make),
     ("rings", "Sistem", Size::Small, rings::make),
     ("notes", "Not", Size::Small, notes::make),
     ("clipboard", "Pano", Size::Medium, clipboard::make),

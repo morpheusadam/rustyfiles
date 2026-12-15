@@ -163,6 +163,7 @@ impl SlidersSection {
             }
         };
         let pct = (frac * 100.0).round() as i32;
+        let bar_w = f32::from(probe.get().size.width);
         let fill = if self.dark { rgba(0xFFFF_FFFF).into() } else { p.accent };
         let icon_color: Hsla = p.dim;
 
@@ -181,8 +182,26 @@ impl SlidersSection {
             SliderShape::WideBar => {
                 // The fill is its own rounded pill (a clip would cut a rectangle), never narrower than the bar is high so its ends stay round.
                 let on_fill: Hsla = if self.dark { rgba(0x1114_18FF).into() } else { rgba(0xFFFF_FFFF).into() };
-                let name_c = if frac > 0.3 { on_fill } else { p.text };
-                let pct_c = if frac > 0.92 { on_fill } else { p.text };
+                // The label and the percentage are drawn twice: once in the normal colour over the whole bar, once in the on-fill colour
+                // inside a clip as wide as the fill. Where the fill passes under the text the clipped copy shows, so it stays readable.
+                let bw = if bar_w > 1.0 { bar_w } else { super::super::cc_layout::INNER_W };
+                let label_w = label.clone();
+                let text_row = move |c: Hsla| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(14.))
+                        .h_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(t.text_body))
+                        .text_color(c)
+                        .child(Icon::new(icon).size(px(18.)).text_color(c))
+                        .child(div().whitespace_nowrap().child(label_w.clone()))
+                };
+                let pct_el = move |c: Hsla| div().absolute().top_0().right(px(14.)).h_full().flex().items_center().text_size(px(t.text_small)).text_color(c).child(format!("{pct}%"));
                 div()
                     .id(("ccp-slider", row))
                     .relative()
@@ -192,22 +211,19 @@ impl SlidersSection {
                     .rounded_full()
                     .bg(p.module)
                     .child(div().absolute().top_0().left_0().h_full().w(relative(frac)).min_w(px(BAR_H)).rounded_full().bg(fill))
+                    .child(text_row(p.text))
+                    .child(pct_el(p.text))
                     .child(
                         div()
                             .absolute()
                             .top_0()
-                            .left(px(14.))
+                            .left_0()
                             .h_full()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.))
-                            .text_size(px(t.text_body))
-                            .text_color(name_c)
-                            .child(Icon::new(icon).size(px(18.)).text_color(name_c))
-                            .child(div().child(label.clone())),
+                            .w(relative(frac))
+                            .min_w(px(BAR_H))
+                            .overflow_hidden()
+                            .child(div().absolute().top_0().left_0().h_full().w(px(bw)).child(text_row(on_fill)).child(pct_el(on_fill))),
                     )
-                    .child(div().absolute().top_0().right(px(14.)).h_full().flex().items_center().text_size(px(t.text_small)).text_color(pct_c).child(format!("{pct}%")))
             }
             SliderShape::Hairline => div()
                 .id(("ccp-slider", row))
@@ -273,7 +289,7 @@ impl SlidersSection {
 }
 
 /// Height of one wide slider bar.
-pub const BAR_H: f32 = 40.0;
+pub const BAR_H: f32 = 44.0;
 
 impl Render for SlidersSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

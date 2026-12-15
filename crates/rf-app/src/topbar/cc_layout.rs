@@ -7,16 +7,18 @@
 use super::cc_widgets::Size;
 
 /// The tiles a new user sees, in order. Everything else is added from the sheet.
-pub const DEFAULT_TILES: [&str; 5] = ["wifi", "bluetooth", "airplane", "dnd", "location"];
+pub const DEFAULT_TILES: [&str; 4] = ["wifi", "bluetooth", "location", "dnd"];
 /// The widgets a new user sees below the tiles: a wide clock, then weather and the system rings side by side.
-pub const DEFAULT_WIDGETS: [&str; 3] = ["clock", "weather", "rings"];
+pub const DEFAULT_WIDGETS: [&str; 3] = ["clock", "weather", "feed"];
+/// Marks a saved list written by the current layout; a list without it comes from the old grid and is ignored (the user sees the default once).
+pub const LAYOUT_MARK: &str = "v:2";
 
 /// Tiles in a row.
 pub const TILE_COLS: usize = 4;
 /// Width of the content (inside the padding), logical px: the same in every theme, so the widgets' cells keep their size.
-pub const INNER_W: f32 = 310.0;
+pub const INNER_W: f32 = 336.0;
 /// Height of the power row and of the footer of the edit mode.
-pub const POWER_H: f32 = 44.0;
+pub const POWER_H: f32 = 48.0;
 pub const FOOTER_H: f32 = 36.0;
 pub const HINT_H: f32 = 30.0;
 
@@ -24,6 +26,7 @@ pub const HINT_H: f32 = 30.0;
 pub fn split(saved: &[String]) -> (Vec<String>, Vec<String>) {
     let mut tiles: Vec<String> = Vec::new();
     let mut widgets: Vec<String> = Vec::new();
+    let saved: &[String] = if saved.iter().any(|s| s == LAYOUT_MARK) { saved } else { &[] };
     for s in saved {
         if let Some(id) = s.strip_prefix("t:") {
             if !id.is_empty() && !tiles.iter().any(|t| t == id) {
@@ -44,7 +47,7 @@ pub fn split(saved: &[String]) -> (Vec<String>, Vec<String>) {
 
 /// The list to save.
 pub fn join(tiles: &[String], widgets: &[String]) -> Vec<String> {
-    tiles.iter().map(|t| format!("t:{t}")).chain(widgets.iter().map(|w| format!("w:{w}"))).collect()
+    tiles.iter().map(|t| format!("t:{t}")).chain(widgets.iter().map(|w| format!("w:{w}"))).chain(std::iter::once(LAYOUT_MARK.to_string())).collect()
 }
 
 /// Moves `from` to where `onto` is (the dragged one takes the dropped-on one's place). No change when either is not in the list.
@@ -124,8 +127,13 @@ pub fn panel_size(p: Plan, sizes: &[Size]) -> (f32, f32) {
     let rows = p.tiles.div_ceil(TILE_COLS);
     let tile_h = tile(p.gap);
     let mut h = p.pad;
-    if rows > 0 {
-        h += rows as f32 * tile_h + (rows as f32 - 1.0) * p.gap + p.gap;
+    if p.editing {
+        if rows > 0 {
+            h += rows as f32 * tile_h + (rows as f32 - 1.0) * p.gap + p.gap;
+        }
+    } else {
+        // the top row: the connectivity card and the media card, two squares
+        h += cell(p.gap) + p.gap;
     }
     if p.sliders > 0.0 {
         h += p.sliders + p.gap;
@@ -160,13 +168,16 @@ mod tests {
 
     #[test]
     fn a_saved_list_round_trips_and_drops_repeats_and_junk() {
-        let saved = s(&["t:dnd", "w:clock", "t:wifi", "t:dnd", "x:what", "w:"]);
+        let saved = s(&["t:dnd", "w:clock", "t:wifi", "t:dnd", "x:what", "w:", LAYOUT_MARK]);
         let (t, w) = split(&saved);
         assert_eq!(t, s(&["dnd", "wifi"]));
         assert_eq!(w, s(&["clock"]));
-        assert_eq!(join(&t, &w), s(&["t:dnd", "t:wifi", "w:clock"]));
+        assert_eq!(join(&t, &w), s(&["t:dnd", "t:wifi", "w:clock", LAYOUT_MARK]));
+        // an old list (no mark) is the default again
+        let (t, _) = split(&s(&["t:dnd"]));
+        assert_eq!(t, s(&DEFAULT_TILES));
         // a user who removed every tile keeps none (the list is not empty, so it is not the default)
-        let (t, w) = split(&s(&["w:clock"]));
+        let (t, w) = split(&s(&["w:clock", LAYOUT_MARK]));
         assert!(t.is_empty());
         assert_eq!(w, s(&["clock"]));
     }
@@ -212,11 +223,12 @@ mod tests {
 
     #[test]
     fn the_panel_grows_with_what_is_in_it() {
-        let base = Plan { pad: 12.0, gap: 10.0, tiles: 5, sliders: 0.0, editing: false, hint: false };
+        let base = Plan { pad: 12.0, gap: 10.0, tiles: 4, sliders: 0.0, editing: false, hint: false };
         let (w, h0) = panel_size(base, &[]);
         assert_eq!(w, INNER_W + 24.0);
-        let (_, h1) = panel_size(Plan { tiles: 9, ..base }, &[]);
-        assert!(h1 > h0, "a third row of tiles makes it taller");
+        let (_, h1) = panel_size(Plan { tiles: 9, editing: true, ..base }, &[]);
+        let (_, h1e) = panel_size(Plan { tiles: 5, editing: true, ..base }, &[]);
+        assert!(h1 > h1e, "a third row of tiles makes it taller");
         let (_, h2) = panel_size(base, &[Size::Wide]);
         assert!(h2 > h0);
         let (_, h3) = panel_size(Plan { editing: true, ..base }, &[]);
