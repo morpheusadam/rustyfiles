@@ -208,6 +208,15 @@ pub fn reserve_top(hwnd: isize, monitor: (i32, i32, i32, i32), height: i32) -> (
     (d.rc.left, d.rc.top, d.rc.right, d.rc.bottom)
 }
 
+/// Shows or hides a bar window (hidden while a full-screen app is in front; never takes the focus).
+pub fn set_visible(hwnd: isize, show: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
+    unsafe {
+        let _ = ShowWindow(HWND(hwnd as *mut _), if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
+    }
+}
+
 /// Gives the band back (on exit).
 pub fn release(hwnd: isize) {
     let mut d = data(hwnd);

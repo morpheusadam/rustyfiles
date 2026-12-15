@@ -176,6 +176,8 @@ struct Bar {
     handle: WindowHandle<view::TopBar>,
     hwnd: isize,
     styled: Cell<bool>,
+    /// Hidden now because a full-screen app is in front on its monitor.
+    hidden: Cell<bool>,
 }
 
 /// Opens the window of a bar on `mon` (not yet placed on its band: `place_bar` does that a moment later).
@@ -206,7 +208,7 @@ fn open_bar(cx: &mut App, mon: &Mon, prefs: &prefs::Prefs) -> Option<Bar> {
         }
     };
     let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok()?;
-    Some(Bar { name: mon.name.clone(), handle, hwnd, styled: Cell::new(false) })
+    Some(Bar { name: mon.name.clone(), handle, hwnd, styled: Cell::new(false), hidden: Cell::new(false) })
 }
 
 /// The top bar process's start (called once, after the application is running).
@@ -313,10 +315,26 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 let now: Vec<(Mon, i32)> = want.iter().map(|m| (m.clone(), m.band_px(cfg.band()))).collect();
                 if now != last_target || n % 5 == 0 || opened {
                     last_target = now;
-                    for b in &bars {
+                    for b in bars.iter().filter(|b| !b.hidden.get()) {
                         if let Some(m) = want.iter().find(|m| m.name == b.name) {
                             place_bar(b.hwnd, &b.styled, m, cfg.band());
                         }
+                    }
+                }
+            }
+            // a full-screen app or game in front on a bar's monitor: that bar is put away (and the panel closed), and comes back after it
+            for b in &bars {
+                let Some(m) = want.iter().find(|m| m.name == b.name) else { continue };
+                let area = rf_win::dock::layout::Rect::new(m.rect.0, m.rect.1, m.rect.2, m.rect.3);
+                let fs = settings.topbar_hide_fullscreen && rf_win::dock::fullscreen::on_monitor(area);
+                if fs != b.hidden.get() {
+                    b.hidden.set(fs);
+                    if fs {
+                        rf_win::topbar::set_visible(b.hwnd, false);
+                        cx.update(|cx| cc_panel::close(cx));
+                    } else {
+                        place_bar(b.hwnd, &b.styled, m, cfg.band());
+                        rf_win::topbar::set_visible(b.hwnd, true);
                     }
                 }
             }
