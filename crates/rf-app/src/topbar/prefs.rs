@@ -21,10 +21,12 @@ pub enum Widget {
     Quick,
     Lock,
     Power,
+    Media,
+    Volume,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 11] = [
+    pub const ALL: [Widget; 13] = [
         Widget::Launchers,
         Widget::Clock,
         Widget::Cpu,
@@ -36,6 +38,8 @@ impl Widget {
         Widget::Quick,
         Widget::Lock,
         Widget::Power,
+        Widget::Media,
+        Widget::Volume,
     ];
 
     fn slot(self, s: &Settings) -> u8 {
@@ -51,6 +55,8 @@ impl Widget {
             Widget::Quick => s.topbar_w_quick,
             Widget::Lock => s.topbar_w_lock,
             Widget::Power => s.topbar_w_power,
+            Widget::Media => s.topbar_w_media,
+            Widget::Volume => s.topbar_w_volume,
         }
     }
 }
@@ -61,6 +67,13 @@ pub struct Plan {
     pub left: Vec<Widget>,
     pub middle: Vec<Widget>,
     pub right: Vec<Widget>,
+}
+
+impl Plan {
+    /// Whether a reading is on the bar at all.
+    pub fn has(&self, w: Widget) -> bool {
+        self.left.contains(&w) || self.middle.contains(&w) || self.right.contains(&w)
+    }
 }
 
 pub fn plan(s: &Settings) -> Plan {

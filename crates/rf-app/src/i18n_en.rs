@@ -2638,6 +2638,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Üst çubuk: hızlı ayarlar", "Top bar: quick settings"),
     ("Üst çubuk: kilit", "Top bar: lock"),
     ("Üst çubuk: güç menüsü", "Top bar: power menu"),
+    ("Üst çubuk: şimdi çalan", "Top bar: now playing"),
+    ("Üst çubuk: ses", "Top bar: volume"),
     ("Üst çubuk: yükseklik", "Top bar: height"),
     ("Çubuğun yüksekliği (piksel). Değişince ayrılan şerit de değişir.", "The bar's height in pixels. The space it reserves on screen changes with it."),
     ("Üst çubuk: yazı boyutu", "Top bar: text size"),

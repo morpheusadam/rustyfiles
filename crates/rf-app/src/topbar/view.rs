@@ -17,6 +17,9 @@ pub struct TopBar {
     pub battery: Option<(u8, bool)>,
     pub time: String,
     pub date: String,
+    /// The now-playing and volume widgets' latest readings (the tick compares them; they draw from the readers' own picture).
+    pub media: Option<rf_win::topbar_media::Now>,
+    pub volume: Option<rf_win::topbar_audio::Volume>,
 }
 
 /// "950B", "80K", "1.2M": a speed in bytes a second.
@@ -32,7 +35,7 @@ pub fn speed(b: u64) -> String {
 
 impl TopBar {
     /// The size of a button or a reading's slot: 28 px, or less on a bar too low for it.
-    fn hit(&self) -> f32 {
+    pub(super) fn hit(&self) -> f32 {
         (self.cfg.height - 2.0).min(28.0)
     }
 
@@ -88,7 +91,7 @@ impl TopBar {
     }
 
     /// An icon-only button for one of Windows' own surfaces; `tip` is its tooltip, `glyph` a Segoe Fluent icon.
-    fn system_button(&self, id: &'static str, glyph: &'static str, tip: String, on_click: fn()) -> AnyElement {
+    pub(super) fn system_button(&self, id: &'static str, glyph: &'static str, tip: String, on_click: fn()) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         let hit = self.hit();
         div()
@@ -139,6 +142,8 @@ impl TopBar {
             Widget::Power => self.system_button("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), || {
                 rf_win::dock::triggers::power_user_menu();
             }),
+            Widget::Media => self.media_widget()?,
+            Widget::Volume => self.volume_widget()?,
             Widget::Battery => {
                 let (pct, charging) = self.battery?;
                 self.stat("topbar-battery", 56., format!("{}{pct}%", if charging { "+" } else { "" }), None)
