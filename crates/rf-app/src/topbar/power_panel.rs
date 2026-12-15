@@ -52,11 +52,11 @@ fn host(cx: &mut App) -> &mut Host {
 
 /// The power button of the bar. `monitor` is the monitor (an `HMONITOR`) of the bar that was clicked.
 pub fn toggle(cx: &mut App, monitor: Option<isize>) {
-    let (open, recent) = {
+    let (is_open, recent) = {
         let h = host(cx);
         (h.win.is_some(), h.closed_at.is_some_and(|t| t.elapsed() < REOPEN_GUARD))
     };
-    if open {
+    if is_open {
         close(cx);
     } else if !recent {
         open(cx, monitor);
