@@ -232,6 +232,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             let sample = sampler.sample();
             let layout = rf_win::topbar::layout_code();
             let battery = rf_win::topbar::battery();
+            let desktops = rf_win::topbar::desktops();
             let (time, date) = cfg.clock.lines();
             let cfg_now = cfg.clone();
             let alive = cx.update(|cx| {
@@ -240,11 +241,12 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                         let same = bar.sample == sample
                             && bar.layout == layout
                             && bar.battery == battery
+                            && bar.desktops == desktops
                             && bar.time == time
                             && bar.date == date
                             && bar.cfg == cfg_now;
                         if !same {
-                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, time, date };
+                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date };
                             cx.notify();
                         }
                     })

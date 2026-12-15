@@ -1824,6 +1824,8 @@ pub struct Settings {
     pub topbar_w_power: u8,
     /// Where the top bar shows the task view button: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
     pub topbar_w_taskview: u8,
+    /// Where the top bar shows the virtual desktop dots: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
+    pub topbar_w_desktops: u8,
     /// How big the whole dock is (small / medium / large / extra large; medium is the dock as it always was).
     pub dock_size: crate::dock::size_pref::DockSizePref,
     /// A dock on every monitor, not only the primary one (on by default; the dock itself is opt-in). The other
@@ -2363,7 +2365,8 @@ impl Default for Settings {
             topbar_w_quick: 0,
             topbar_w_lock: 0,
             topbar_w_power: 0,
-            topbar_w_taskview: 11,
+            topbar_w_taskview: 0,
+            topbar_w_desktops: 11,
             dock_size: Default::default(),
             dock_all_monitors: true,
             dock_apps_where: DockAppsWhere::All,

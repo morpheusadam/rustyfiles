@@ -22,10 +22,11 @@ pub enum Widget {
     Lock,
     Power,
     TaskView,
+    Desktops,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 12] = [
+    pub const ALL: [Widget; 13] = [
         Widget::Launchers,
         Widget::Clock,
         Widget::Cpu,
@@ -38,6 +39,7 @@ impl Widget {
         Widget::Lock,
         Widget::Power,
         Widget::TaskView,
+        Widget::Desktops,
     ];
 
     fn slot(self, s: &Settings) -> u8 {
@@ -54,6 +56,7 @@ impl Widget {
             Widget::Lock => s.topbar_w_lock,
             Widget::Power => s.topbar_w_power,
             Widget::TaskView => s.topbar_w_taskview,
+            Widget::Desktops => s.topbar_w_desktops,
         }
     }
 }
@@ -161,7 +164,7 @@ mod tests {
     #[test]
     fn the_defaults_are_the_first_bar() {
         let p = plan(&Settings::default());
-        assert_eq!(p.left, [Widget::TaskView, Widget::Launchers]);
+        assert_eq!(p.left, [Widget::Desktops, Widget::Launchers]);
         assert_eq!(p.middle, [Widget::Clock]);
         assert_eq!(p.right, [Widget::Cpu, Widget::Ram, Widget::Net, Widget::Lang, Widget::Battery]);
     }
@@ -170,7 +173,7 @@ mod tests {
     fn a_place_orders_a_side_and_zero_hides() {
         let s = Settings { topbar_w_cpu: 0, topbar_w_ram: 31, topbar_w_net: 13, ..Settings::default() };
         let p = plan(&s);
-        assert_eq!(p.left, [Widget::TaskView, Widget::Launchers, Widget::Net]);
+        assert_eq!(p.left, [Widget::Desktops, Widget::Launchers, Widget::Net]);
         assert!(!p.right.contains(&Widget::Cpu));
         assert_eq!(p.right[0], Widget::Ram);
     }
