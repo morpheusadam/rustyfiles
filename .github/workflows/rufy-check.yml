@@ -1,0 +1,19 @@
+# RUFY: fast compile check (no release build) for agent work branches.
+name: RUFY check
+on:
+  workflow_dispatch:
+concurrency:
+  group: rufy-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rufy-check
+      - name: Check
+        run: cargo check -p rf-app --message-format short 2>&1 | Select-String -Pattern "^(error|warning: unused)" -Context 0,3 ; cargo check -p rf-app
+        shell: pwsh
