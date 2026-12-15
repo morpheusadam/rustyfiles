@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::config;
 use super::prefs::{Prefs, Widget};
 use crate::dock::look;
+use crate::t;
 
 #[derive(Default)]
 pub struct TopBar {
@@ -86,6 +87,29 @@ impl TopBar {
         div().flex().items_center().gap(px(8.)).children(buttons).into_any_element()
     }
 
+    /// An icon-only button for one of Windows' own surfaces; `tip` is its tooltip, `glyph` a Segoe Fluent icon.
+    fn system_button(&self, id: &'static str, glyph: &'static str, tip: String, on_click: fn()) -> AnyElement {
+        let dark = rf_win::accent::system_is_dark();
+        let hit = self.hit();
+        div()
+            .id(id)
+            .w(px(hit))
+            .h(px(hit))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .text_size(px(self.cfg.font + 3.0))
+            .font_family(crate::icons::windows_theme_font_family())
+            .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+            .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
+            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+            .on_click(move |_, _, _| on_click())
+            .child(glyph)
+            .into_any_element()
+    }
+
     /// One reading, or nothing when this machine has none (no battery, no keyboard layout yet).
     fn widget(&self, w: Widget) -> Option<AnyElement> {
         let dark = rf_win::accent::system_is_dark();
@@ -103,6 +127,18 @@ impl TopBar {
             Widget::Ram => self.stat("topbar-ram", 64., format!("RAM {}%", s.ram), Some("taskmgr.exe")),
             Widget::Net => self.stat("topbar-net", 112., format!("\u{2193}{} \u{2191}{}", speed(s.down), speed(s.up)), None),
             Widget::Lang => (!self.layout.is_empty()).then(|| self.stat("topbar-lang", 32., self.layout.clone(), None))?,
+            Widget::Notify => self.system_button("topbar-notify", "\u{E91C}", t!("Bildirimler").to_string(), || {
+                rf_win::dock::triggers::notification_center();
+            }),
+            Widget::Quick => self.system_button("topbar-quick", "\u{E713}", t!("Hızlı ayarlar").to_string(), || {
+                rf_win::dock::triggers::quick_settings();
+            }),
+            Widget::Lock => self.system_button("topbar-lock", "\u{E72E}", t!("Kilitle").to_string(), || {
+                let _ = rf_win::dock::power::perform(rf_win::dock::power::Action::Lock);
+            }),
+            Widget::Power => self.system_button("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), || {
+                rf_win::dock::triggers::power_user_menu();
+            }),
             Widget::Battery => {
                 let (pct, charging) = self.battery?;
                 self.stat("topbar-battery", 56., format!("{}{pct}%", if charging { "+" } else { "" }), None)

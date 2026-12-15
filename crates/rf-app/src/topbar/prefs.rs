@@ -17,10 +17,26 @@ pub enum Widget {
     Net,
     Lang,
     Battery,
+    Notify,
+    Quick,
+    Lock,
+    Power,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 7] = [Widget::Launchers, Widget::Clock, Widget::Cpu, Widget::Ram, Widget::Net, Widget::Lang, Widget::Battery];
+    pub const ALL: [Widget; 11] = [
+        Widget::Launchers,
+        Widget::Clock,
+        Widget::Cpu,
+        Widget::Ram,
+        Widget::Net,
+        Widget::Lang,
+        Widget::Battery,
+        Widget::Notify,
+        Widget::Quick,
+        Widget::Lock,
+        Widget::Power,
+    ];
 
     fn slot(self, s: &Settings) -> u8 {
         match self {
@@ -31,6 +47,10 @@ impl Widget {
             Widget::Net => s.topbar_w_net,
             Widget::Lang => s.topbar_w_lang,
             Widget::Battery => s.topbar_w_battery,
+            Widget::Notify => s.topbar_w_notify,
+            Widget::Quick => s.topbar_w_quick,
+            Widget::Lock => s.topbar_w_lock,
+            Widget::Power => s.topbar_w_power,
         }
     }
 }
