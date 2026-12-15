@@ -60,10 +60,10 @@ pub const ALL: &[Tile] = &[
     Tile { id: "bluetooth", title: "Bluetooth", glyph: "\u{E702}", act: Act::Radio(radio::Kind::Bluetooth) },
     Tile { id: "airplane", title: "Uçak modu", glyph: "\u{E709}", act: Act::Airplane },
     Tile { id: "dnd", title: "Rahatsız etmeyin", glyph: "\u{E708}", act: Act::Dnd },
-    Tile { id: "location", title: "Konum", glyph: "\u{E724}", act: Act::Location },
+    Tile { id: "location", title: "Konum", glyph: "\u{E81D}", act: Act::Location },
     Tile { id: "dark", title: "Koyu mod", glyph: "\u{E793}", act: Act::Dark },
     Tile { id: "energy", title: "Pil tasarrufu", glyph: "\u{EBB5}", act: Act::Page("ms-settings:batterysaver") },
-    Tile { id: "privacy", title: "Kamera ve mikrofon gizliliği", glyph: "\u{E722}", act: Act::Page("ms-settings:privacy-webcam") },
+    Tile { id: "privacy", title: "Kamera ve mikrofon gizliliği", glyph: "\u{E72E}", act: Act::Page("ms-settings:privacy-webcam") },
     Tile { id: "cast", title: "Yansıt", glyph: "\u{EC15}", act: Act::Chord(&[], 0x4B) },
     Tile { id: "hotspot", title: "Mobil erişim noktası", glyph: "\u{E704}", act: Act::Page("ms-settings:network-mobilehotspot") },
     Tile { id: "record", title: "Ekran kaydı", glyph: "\u{E7C8}", act: Act::Chord(&[ALT], 0x52) },
@@ -76,19 +76,41 @@ pub const ALL: &[Tile] = &[
     Tile { id: "telegram", title: "Telegram", glyph: "\u{E724}", act: Act::Provider("telegram") },
     Tile { id: "whatsapp", title: "WhatsApp", glyph: "\u{E8BD}", act: Act::Provider("whatsapp") },
     Tile { id: "phonelink", title: "Telefon Bağlantısı", glyph: "\u{E8EA}", act: Act::Provider("phonelink") },
-    Tile { id: "chatgpt", title: "ChatGPT'ye sor", glyph: "\u{E8BD}", act: Act::Provider("chatgpt") },
-    Tile { id: "deepseek", title: "DeepSeek'e sor", glyph: "\u{E8BD}", act: Act::Provider("deepseek") },
-    Tile { id: "flashlight", title: "Fener", glyph: "\u{E706}", act: Act::Flashlight },
+    Tile { id: "chatgpt", title: "ChatGPT'ye sor", glyph: "\u{E897}", act: Act::Provider("chatgpt") },
+    Tile { id: "deepseek", title: "DeepSeek'e sor", glyph: "\u{E721}", act: Act::Provider("deepseek") },
+    Tile { id: "flashlight", title: "Fener", glyph: "\u{E82F}", act: Act::Flashlight },
     Tile { id: "autobright", title: "Otomatik parlaklık", glyph: "\u{E706}", act: Act::AutoBright },
     Tile { id: "rotate", title: "Ekranı döndür", glyph: "\u{E895}", act: Act::Rotate },
     Tile { id: "v2rayn", title: "v2rayN", glyph: "\u{E774}", act: Act::Provider("v2rayn") },
-    Tile { id: "kdeconnect", title: "KDE Connect", glyph: "\u{E8EA}", act: Act::Provider("kdeconnect") },
+    Tile { id: "kdeconnect", title: "KDE Connect", glyph: "\u{E71B}", act: Act::Provider("kdeconnect") },
     Tile { id: "quickshare", title: "Yakındaki paylaşım", glyph: "\u{E72D}", act: Act::Provider("quickshare") },
     Tile { id: "wallet", title: "Cüzdan", glyph: "\u{E8C7}", act: Act::Provider("wallet") },
     Tile { id: "scan", title: "Tara", glyph: "\u{E8FE}", act: Act::Provider("scan") },
     Tile { id: "legion", title: "Fan modu", glyph: "\u{E9CA}", act: Act::Provider("legion") },
     Tile { id: "assistant", title: "Asistan", glyph: "\u{E99A}", act: Act::Assistant },
 ];
+
+const LOCATION_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location";
+
+/// Whether Windows lets programs use the location: the machine-wide switch (HKLM) AND this user's (HKCU), each `Value` "Allow"/"Deny".
+/// No value counts as allowed. Two key reads.
+fn location_on() -> bool {
+    let denied = |root: &windows_registry::Key| root.open(LOCATION_KEY).ok().and_then(|k| k.get_string("Value").ok()).is_some_and(|v| v.eq_ignore_ascii_case("Deny"));
+    !(denied(windows_registry::LOCAL_MACHINE) || denied(windows_registry::CURRENT_USER))
+}
+
+/// Switches the location for real: the machine-wide value needs an administrator, so Windows' prompt (UAC) is asked for `reg.exe`
+/// and, only when it ran, this user's value is written too. When the prompt is declined nothing is written, so the tile, which reads
+/// the registry again a moment after the press, turns back by itself.
+fn set_location(allow: bool) {
+    let value = if allow { "Allow" } else { "Deny" };
+    let reg = std::path::Path::new(r"C:\Windows\System32\reg.exe");
+    let args = format!(r#"add "HKLM\{LOCATION_KEY}" /v Value /t REG_SZ /d {value} /f"#);
+    match rf_elevate::win::run_elevated(reg, &args) {
+        rf_elevate::win::PromptResult::Ran(0) => toggles::set_location_allowed(allow),
+        other => log::warn!("control centre: location was not switched: {other:?}"),
+    }
+}
 
 pub fn get(id: &str) -> Option<&'static Tile> {
     ALL.iter().find(|t| t.id == id)
@@ -112,7 +134,7 @@ impl Tile {
             },
             Act::Airplane => radio::airplane_read_once(),
             Act::Dnd => Some(toggles::is_dnd()),
-            Act::Location => Some(toggles::location_allowed()),
+            Act::Location => Some(location_on()),
             Act::Dark => Some(toggles::is_dark()),
             Act::Flashlight => Some(rf_win::tiles::flashlight::is_on()),
             Act::AutoBright => rf_win::tiles::adaptive_brightness::read(),
@@ -146,7 +168,8 @@ impl Tile {
                 Some(next)
             }
             Act::Location => {
-                toggles::set_location_allowed(next);
+                // (blocks on Windows' prompt: the panel calls `press` on a thread)
+                set_location(next);
                 Some(next)
             }
             Act::Dark => {
@@ -271,6 +294,13 @@ mod tests {
         }
         for id in super::super::cc_layout::DEFAULT_TILES {
             assert!(get(id).is_some(), "the default tile {id} is not in the list");
+        }
+    }
+
+    #[test]
+    fn every_tile_has_its_own_icon() {
+        for (i, t) in ALL.iter().enumerate() {
+            assert!(!ALL[..i].iter().any(|o| o.glyph == t.glyph), "{} shares its icon with another tile", t.id);
         }
     }
 

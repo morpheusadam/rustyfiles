@@ -20,6 +20,7 @@ use rf_win::dock::layout::Rect;
 use rf_win::dock::power::{Action, perform};
 use rf_win::sysstatus::media::{self, MediaSession, Transport};
 
+use super::cc_edit::{self as ed, Over};
 use super::cc_layout::{self as lay, Plan};
 use super::cc_panels::{BAR_H, BtPanel, SlidersSection, WifiPanel};
 use super::cc_theme::{SliderShape, ToggleShape, Tokens, v6};
@@ -235,18 +236,14 @@ fn run_power(p: Pw) {
     });
 }
 
-/// What is dragged in edit mode: a tile or a widget by id.
-#[derive(Clone)]
-struct Drag {
-    id: String,
-    widget: bool,
-    accent: u32,
-}
-
-impl Render for Drag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size(px(40.)).rounded(px(12.)).bg(Tint::new(self.accent, 0.7).hsla())
-    }
+#[derive(Clone, Copy, PartialEq)]
+enum Zone {
+    /// A tile of the resting panel (extra rows under the connectivity card).
+    Rest,
+    /// Active tile number i in edit mode.
+    Active(usize),
+    /// An available tile in edit mode.
+    Avail,
 }
 
 struct Panel {
@@ -271,13 +268,25 @@ struct Panel {
     adding: bool,
     hint: bool,
     confirm: Option<Pw>,
-    /// Wobble phase of edit mode.
-    phase: bool,
+    /// Press on a tile or widget in edit mode (a tap until it moves), what is carried, and what it is over.
+    held: Option<ed::Held>,
+    carry: Option<ed::Carry>,
+    over: Option<Over>,
+    over_fresh: bool,
+    drag_n: usize,
+    /// The tile just dropped (it settles).
+    settle: Option<String>,
+    settle_n: usize,
+    /// Hold ring and hover breath on a tile at rest.
+    ring: Option<String>,
+    ring_ms: u64,
+    ring_n: usize,
+    hover_n: u64,
+    breathe: Option<String>,
     hold: u64,
     hold_ms: u64,
     /// The hold already did its work, so the click that ends it must not press the tile.
     fired: bool,
-    dirty: bool,
     /// Built when the panel opens, dropped when it closes.
     sliders: Option<Entity<SlidersSection>>,
     /// How many slider rows the window was last sized for.
@@ -316,11 +325,21 @@ impl Panel {
             adding: false,
             hint: false,
             confirm: None,
-            phase: false,
+            held: None,
+            carry: None,
+            over: None,
+            over_fresh: false,
+            drag_n: 0,
+            settle: None,
+            settle_n: 0,
+            ring: None,
+            ring_ms: 600,
+            ring_n: 0,
+            hover_n: 0,
+            breathe: None,
             hold: 0,
             hold_ms: 600,
             fired: false,
-            dirty: false,
             sliders: None,
             sl_rows: 0,
             bounce: ("", 0),
@@ -354,19 +373,12 @@ impl Panel {
         self.editing = false;
         self.adding = false;
         self.confirm = None;
-        self.dirty = false;
+        self.held = None;
+        self.carry = None;
+        self.over = None;
+        self.ring = None;
+        self.breathe = None;
         self.hint = !s.cc_hint_seen;
-        if self.hint {
-            // shown once: the next opening has no pill
-            std::thread::spawn(|| {
-                if let Some((mut s, table)) = Settings::load_followed() {
-                    Settings::follow_file(table);
-                    s.cc_hint_seen = true;
-                    s.save();
-                    super::view::mark_saved();
-                }
-            });
-        }
         let (tk, dark) = (self.tk, self.dark);
         let sl = cx.new(|cx| SlidersSection::new(tk, cx));
         sl.update(cx, |s, cx| {
@@ -412,9 +424,6 @@ impl Panel {
             *g = None;
         }
         self.drop_detail(window, cx);
-        if self.dirty {
-            self.save_layout();
-        }
         for (_, w) in self.widgets.iter_mut() {
             w.on_close();
         }
@@ -506,7 +515,7 @@ impl Panel {
 
     fn size(&self) -> (f32, f32) {
         let sizes: Vec<Size> = self.widgets.iter().map(|(_, w)| w.size()).collect();
-        let plan = Plan { pad: self.tk.pad, gap: self.tk.gap, tiles: self.tiles.len(), sliders: sliders_h(self.tk), editing: self.editing, hint: self.hint };
+        let plan = Plan { pad: self.tk.pad, gap: self.tk.gap, tiles: self.tiles.len(), sliders: sliders_h(self.tk), editing: self.editing };
         let (w, mut h) = lay::panel_size(plan, &sizes);
         if self.adding || self.want.is_some() || self.detail.is_some() {
             h = h.max(380.0);
@@ -526,8 +535,8 @@ impl Panel {
         .detach();
     }
 
+    /// Every change is saved the moment it is made (on a thread), so what the user sees is what a restart brings back.
     fn save_layout(&mut self) {
-        self.dirty = false;
         let list = lay::join(&self.tiles, &self.widgets.iter().map(|(i, _)| i.clone()).collect::<Vec<_>>());
         std::thread::spawn(move || {
             if let Some((mut s, table)) = Settings::load_followed() {
@@ -539,15 +548,35 @@ impl Panel {
         });
     }
 
+    /// The layout changed: save it, read the new tiles' states, fit the window to it, draw.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        self.save_layout();
+        self.refresh(cx);
+        self.apply_size(cx);
+        cx.notify();
+    }
+
+    fn animate(&self) -> bool {
+        crate::settings::animations()
+    }
+
     fn start_hold(&mut self, target: Option<&'static str>, cx: &mut Context<Self>) {
         self.hold += 1;
         self.fired = false;
+        self.ring = None;
         if self.editing || self.adding || self.detail.is_some() {
             return;
         }
         let n = self.hold;
         let detail = target.filter(|t| matches!(*t, "wifi" | "bluetooth"));
         let ms = if detail.is_some() { DETAIL_MS } else { self.hold_ms };
+        if let Some(id) = target {
+            // a ring grows round the tile while the button is held, full at the moment the hold fires
+            self.ring = Some(id.to_string());
+            self.ring_ms = ms;
+            self.ring_n += 1;
+            cx.notify();
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(ms)).await;
             let _ = this.update(cx, |p, cx| {
@@ -555,6 +584,7 @@ impl Panel {
                     return;
                 }
                 p.fired = true;
+                p.ring = None;
                 match detail {
                     Some(id) => {
                         p.want = Some(id);
@@ -568,43 +598,160 @@ impl Panel {
         .detach();
     }
 
-    fn enter_edit(&mut self, cx: &mut Context<Self>) {
-        self.editing = true;
-        self.phase = false;
-        self.hint = false;
-        self.apply_size(cx);
-        let session = self.session;
-        // the wobble: a frame every 110 ms, only while editing
+    /// The button went up: the hold is over (a ring still growing goes).
+    fn stop_hold(&mut self, cx: &mut Context<Self>) {
+        self.hold += 1;
+        if self.ring.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The pointer rests on a tile at rest: after a second it breathes (until the user has entered edit mode once).
+    fn hover_tile(&mut self, id: &'static str, on: bool, cx: &mut Context<Self>) {
+        self.hover_n += 1;
+        if self.breathe.take().is_some() {
+            cx.notify();
+        }
+        if !on || !self.hint || self.editing || !self.animate() {
+            return;
+        }
+        let n = self.hover_n;
         cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(110)).await;
-                let go = this
-                    .update(cx, |p, cx| {
-                        if !p.editing || !p.open || p.session != session {
-                            return false;
-                        }
-                        p.phase = !p.phase;
-                        cx.notify();
-                        true
-                    })
-                    .unwrap_or(false);
-                if !go {
-                    break;
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let _ = this.update(cx, |p, cx| {
+                if p.hover_n == n && p.open && !p.editing {
+                    p.breathe = Some(id.to_string());
+                    cx.notify();
                 }
-            }
+            });
         })
         .detach();
+    }
+
+    fn enter_edit(&mut self, cx: &mut Context<Self>) {
+        self.editing = true;
+        self.ring = None;
+        self.breathe = None;
+        self.held = None;
+        self.carry = None;
+        self.over = None;
+        self.settle = None;
+        if std::mem::take(&mut self.hint) {
+            // the user knows how to get here now: the tiles stop breathing, for good
+            std::thread::spawn(|| {
+                if let Some((mut s, table)) = Settings::load_followed() {
+                    Settings::follow_file(table);
+                    s.cc_hint_seen = true;
+                    s.save();
+                    super::view::mark_saved();
+                }
+            });
+        }
+        self.check_apps(cx);
+        self.apply_size(cx);
         cx.notify();
     }
 
     fn leave_edit(&mut self, cx: &mut Context<Self>) {
         self.editing = false;
         self.adding = false;
-        if self.dirty {
-            self.save_layout();
-        }
+        self.held = None;
+        self.carry = None;
+        self.over = None;
+        self.settle = None;
         self.apply_size(cx);
         cx.notify();
+    }
+
+    /// Back to the default tiles and widgets.
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        self.tiles = ed::default_tiles();
+        for (_, mut w) in self.widgets.drain(..) {
+            w.on_close();
+        }
+        for id in ed::default_widgets() {
+            if let Some((_, _, _, make)) = cc_widgets::REGISTRY.iter().find(|(wid, ..)| *wid == id) {
+                let mut w = make();
+                w.on_open();
+                self.widgets.push((id, w));
+            }
+        }
+        self.changed(cx);
+    }
+
+    /// A press on a tile or widget in edit mode: a drag if it moves, a tap if it does not.
+    fn pick(&mut self, id: String, widget: bool, from_active: bool, x: f32, y: f32) {
+        self.held = Some(ed::Held { id, widget, from_active, x0: x, y0: y });
+        self.carry = None;
+        self.over = None;
+        self.settle = None;
+    }
+
+    /// The pointer is over this drop place (the deepest element says so first and wins).
+    fn zone(&mut self, o: Over, cx: &mut Context<Self>) {
+        if self.over_fresh || self.carry.is_none() {
+            return;
+        }
+        self.over_fresh = true;
+        if self.over.as_ref() != Some(&o) {
+            self.over = Some(o);
+            cx.notify();
+        }
+    }
+
+    /// The pointer moved. Past the threshold a press becomes a drag; the carried thing follows the pointer.
+    fn motion(&mut self, x: f32, y: f32, down: bool, cx: &mut Context<Self>) {
+        if !self.over_fresh && self.over.take().is_some() {
+            cx.notify();
+        }
+        self.over_fresh = false;
+        let Some(h) = self.held.clone() else { return };
+        if !down {
+            // the button went up where this window could not see it
+            self.release(cx);
+            return;
+        }
+        match self.carry.as_mut() {
+            Some(c) => {
+                c.x = x;
+                c.y = y;
+            }
+            None => {
+                if !ed::moved_far(h.x0, h.y0, x, y) {
+                    return;
+                }
+                self.drag_n += 1;
+                self.carry = Some(ed::Carry { held: h, x, y });
+            }
+        }
+        cx.notify();
+    }
+
+    /// The button went up: drop what is carried where the pointer is, or take a tap on a tile.
+    fn release(&mut self, cx: &mut Context<Self>) {
+        let (held, carry, over) = (self.held.take(), self.carry.take(), self.over.take());
+        let Some(h) = held else { return };
+        let mut changed = false;
+        if carry.is_some() {
+            if h.widget {
+                if let Some(Over::Widget(onto)) = over {
+                    changed = self.move_widget(&h.id, &onto);
+                }
+            } else if let Some(o) = over {
+                changed = ed::drop_tile(&mut self.tiles, &h.id, &o);
+                if changed && self.tiles.iter().any(|t| *t == h.id) {
+                    self.settle = Some(h.id.clone());
+                    self.settle_n += 1;
+                }
+            }
+        } else if !h.widget {
+            changed = ed::tap_tile(&mut self.tiles, &h.id);
+        }
+        if changed {
+            self.changed(cx);
+        } else {
+            cx.notify();
+        }
     }
 
     fn press(&mut self, t: Tile, cx: &mut Context<Self>) {
@@ -651,10 +798,15 @@ impl Panel {
         .detach();
     }
 
-    /// The Add sheet: what is not shown yet. Apps are looked for now (one registry read each), never before.
+    /// The Add sheet: the widgets not shown yet (tiles are added from the edit screen itself).
     fn open_sheet(&mut self, cx: &mut Context<Self>) {
         self.adding = true;
         self.apply_size(cx);
+        cx.notify();
+    }
+
+    /// Which app tiles have their app: one registry read each, made when edit mode opens, never before.
+    fn check_apps(&mut self, cx: &mut Context<Self>) {
         let apps: Vec<Tile> = cc_tiles::ALL.iter().filter(|t| matches!(t.act, cc_tiles::Act::Provider(_))).copied().collect();
         cx.spawn(async move |this, cx| {
             let r = cx.background_spawn(async move { apps.iter().map(|t| (t.id, t.installed())).collect::<Vec<_>>() }).await;
@@ -666,16 +818,6 @@ impl Panel {
             });
         })
         .detach();
-        cx.notify();
-    }
-
-    fn add_tile(&mut self, id: &str, cx: &mut Context<Self>) {
-        lay::add(&mut self.tiles, id);
-        self.dirty = true;
-        self.adding = false;
-        self.refresh(cx);
-        self.apply_size(cx);
-        cx.notify();
     }
 
     fn add_widget(&mut self, id: &'static str, cx: &mut Context<Self>) {
@@ -684,48 +826,78 @@ impl Panel {
                 let mut w = make();
                 w.on_open();
                 self.widgets.push((id.to_string(), w));
-                self.dirty = true;
             }
         }
         self.adding = false;
-        self.apply_size(cx);
-        cx.notify();
+        self.changed(cx);
     }
 
     fn remove_tile(&mut self, id: &str, cx: &mut Context<Self>) {
-        lay::remove(&mut self.tiles, id);
-        self.dirty = true;
-        self.apply_size(cx);
-        cx.notify();
+        self.tiles.retain(|t| t != id);
+        self.changed(cx);
     }
 
     fn remove_widget(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(i) = self.widgets.iter().position(|(w, _)| w == id) {
             let (_, mut w) = self.widgets.remove(i);
             w.on_close();
-            self.dirty = true;
-            self.apply_size(cx);
-            cx.notify();
+            self.changed(cx);
         }
     }
 
-    fn move_widget(&mut self, from: &str, onto: &str) {
-        let (Some(a), Some(b)) = (self.widgets.iter().position(|(i, _)| i == from), self.widgets.iter().position(|(i, _)| i == onto)) else { return };
-        if a != b {
-            let item = self.widgets.remove(a);
-            self.widgets.insert(b, item);
-            self.dirty = true;
+    /// The dragged widget takes the place of the one it is dropped on. True when the order changed.
+    fn move_widget(&mut self, from: &str, onto: &str) -> bool {
+        let (Some(a), Some(b)) = (self.widgets.iter().position(|(i, _)| i == from), self.widgets.iter().position(|(i, _)| i == onto)) else { return false };
+        if a == b {
+            return false;
         }
+        let item = self.widgets.remove(a);
+        self.widgets.insert(b, item);
+        true
+    }
+
+    /// The colour a tile has when it is on.
+    fn on_colour(&self, id: &str) -> u32 {
+        match id {
+            "dnd" => 0x5E5CE6,
+            "location" => 0x0A84FF,
+            _ => self.accent,
+        }
+    }
+
+    /// The ring that grows round a tile while the button is held on it.
+    fn ring_el(&self, id: &str, base: f32, radius: f32) -> Option<AnyElement> {
+        if self.ring.as_deref() != Some(id) || !self.animate() {
+            return None;
+        }
+        Some(
+            div()
+                .absolute()
+                .left(px(0.))
+                .top(px(0.))
+                .w(px(base))
+                .h(px(base))
+                .rounded(px(radius))
+                .border_2()
+                .border_color(Tint::new(self.accent, 1.0).hsla())
+                .with_animation(("cc-ring", self.ring_n), Animation::new(Duration::from_millis(self.ring_ms)), move |el, p| {
+                    let g = -6.0 * p;
+                    let z = base + 12.0 * p;
+                    el.left(px(g)).top(px(g)).w(px(z)).h(px(z)).opacity(0.25 + 0.75 * p)
+                })
+                .into_any_element(),
+        )
     }
 
     fn colours(&self) -> (u32, u32) {
         if self.dark { (0xFFFFFF, 0xB4B4BC) } else { (0x1C1C1E, 0x5A5A62) }
     }
 
-    fn tile_view(&self, i: usize, t: Tile, cx: &mut Context<Self>) -> AnyElement {
+    /// One tile (icon above, name under): at rest, active in edit mode, or available in edit mode.
+    fn tile_cell(&self, key: usize, t: Tile, zone: Zone, cx: &mut Context<Self>) -> AnyElement {
         let tk = self.tk;
         let (text, muted) = self.colours();
-        let on = self.states.get(t.id).copied().flatten() == Some(true);
+        let on = zone != Zone::Avail && self.states.get(t.id).copied().flatten() == Some(true);
         let known = !t.is_switch() || self.states.contains_key(t.id);
         let module = if self.dark { tk.module_dark } else { tk.module_light };
         let radius = match tk.toggle {
@@ -742,78 +914,137 @@ impl Panel {
             crate::i18n::t(t.title).to_string()
         };
         let accent = self.accent;
-        let editing = self.editing;
-        let wob = if self.phase ^ (i % 2 == 0) { -1.0 } else { 1.0 };
+        let on_c = self.on_colour(t.id);
+        let animate = self.animate();
         let id: &'static str = t.id;
+        let base = 44.0_f32;
+        let carried = self.carry.as_ref().is_some_and(|c| !c.held.widget && c.held.id == id);
+        let target = self.carry.as_ref().is_some_and(|c| !c.held.widget) && matches!((&self.over, zone), (Some(Over::Slot(j)), Zone::Active(i)) if *j == i);
+        let settle = animate && self.settle.as_deref() == Some(id);
+        let breathe = animate && !self.editing && self.breathe.as_deref() == Some(id);
         let icon = div()
-            .w(px(44.))
-            .h(px(44.))
+            .absolute()
+            .left(px(0.))
+            .top(px(0.))
+            .w(px(base))
+            .h(px(base))
             .rounded(px(radius))
             .flex()
             .items_center()
             .justify_center()
-            .bg(if on { Tint::new(accent, 1.0).hsla() } else { Tint::new(module.0, f32::from(module.1) / 255.0).hsla() })
+            .bg(if target {
+                Tint::new(accent, 0.35).hsla()
+            } else if on {
+                Tint::new(on_c, 1.0).hsla()
+            } else {
+                Tint::new(module.0, f32::from(module.1) / 255.0).hsla()
+            })
             .text_size(px(18.))
             .text_color(if on { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
             .font_family(crate::icons::windows_theme_font_family())
             .when(tk.glow > 0.0 && on, |d| d.shadow_md())
             .child(t.glyph);
+        let icon = if settle {
+            // dropped: it lands from a touch bigger
+            icon.with_animation(("cc-settle", self.settle_n), Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()), move |el, p| {
+                let d = 1.3 * (1.0 - p);
+                el.left(px(-d)).top(px(-d)).w(px(base + 2.0 * d)).h(px(base + 2.0 * d))
+            })
+            .into_any_element()
+        } else if breathe {
+            // 1 -> .97 -> 1, again and again while the pointer rests on it
+            icon.with_animation("cc-breathe", Animation::new(Duration::from_millis(1600)).repeat().with_easing(ease_in_out), move |el, p| {
+                let o = 0.015 * base * (1.0 - (2.0 * p - 1.0).abs());
+                el.left(px(o)).top(px(o)).w(px(base - 2.0 * o)).h(px(base - 2.0 * o))
+            })
+            .into_any_element()
+        } else {
+            icon.into_any_element()
+        };
         let badge = div()
-            .id(("cct-minus", i))
+            .id(("cct-minus", key))
             .absolute()
             .top(px(-4.))
-            .left(px(2.))
-            .w(px(18.))
-            .h(px(18.))
-            .rounded(px(9.))
+            .left(px(-2.))
+            .w(px(20.))
+            .h(px(20.))
+            .rounded(px(10.))
             .flex()
             .items_center()
             .justify_center()
-            .bg(Tint::new(0xE5484D, 1.0).hsla())
+            .bg(Tint::new(0x8E8E93, 1.0).hsla())
             .text_color(Tint::new(0xFFFFFF, 1.0).hsla())
-            .text_size(px(14.))
+            .text_size(px(15.))
             .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.remove_tile(id, cx);
             }))
             .child("\u{2212}");
-        div()
-            .id(("cct", i))
+        let holder = div()
             .relative()
             .flex_none()
-            .when(editing, |d| d.top(px(wob * 0.8)))
-            .w(px(lay::tile(tk.gap)))
-            .h(px(lay::tile(tk.gap)))
+            .w(px(base))
+            .h(px(base))
+            .child(icon)
+            .children(self.ring_el(id, base, radius))
+            .when(matches!(zone, Zone::Active(_)), |d| d.child(badge));
+        let size = lay::tile(tk.gap);
+        let mut el = div()
+            .id((if zone == Zone::Avail { "cca" } else { "cct" }, key))
+            .relative()
+            .flex_none()
+            .w(px(size))
+            .h(px(size))
             .flex()
             .flex_col()
             .items_center()
             .gap(px(3.))
             .when(!known || missing, |d| d.opacity(0.5))
+            .when(carried, |d| d.opacity(0.3))
             .cursor_pointer()
-            .child(div().relative().child(icon).when(editing, |d| d.child(badge)))
-            .child(div().w_full().text_center().truncate().text_size(px(tk.text_small)).text_color(Tint::new(muted, 1.0).hsla()).child(name))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| { this.start_hold(Some(id), cx); cx.stop_propagation(); }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if std::mem::take(&mut this.fired) || this.editing {
-                    return;
-                }
-                this.press(t, cx);
-            }))
-            .when(editing, |d| {
-                d.cursor_grab()
-                    .on_drag(Drag { id: id.to_string(), widget: false, accent }, |d: &Drag, _, _, cx| cx.new(|_| d.clone()))
-                    .drag_over::<Drag>(move |s, _, _, _| s.bg(Tint::new(accent, 0.25).hsla()))
-                    .on_drop(cx.listener(move |this, d: &Drag, _, cx| {
-                        if !d.widget {
-                            lay::reorder(&mut this.tiles, &d.id, id);
-                            this.dirty = true;
-                            cx.notify();
-                        }
-                    }))
+            .child(holder)
+            .child(div().w_full().text_center().truncate().text_size(px(tk.text_small)).text_color(Tint::new(muted, 1.0).hsla()).child(name));
+        el = match zone {
+            Zone::Rest => el
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    this.start_hold(Some(id), cx);
+                    cx.stop_propagation();
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.stop_hold(cx)))
+                .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover_tile(id, *on, cx)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if std::mem::take(&mut this.fired) || this.editing {
+                        return;
+                    }
+                    this.press(t, cx);
+                })),
+            Zone::Active(i) => el
+                .cursor_grab()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    this.pick(id.to_string(), false, true, f32::from(ev.position.x), f32::from(ev.position.y));
+                    cx.stop_propagation();
+                }))
+                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.zone(Over::Slot(i), cx))),
+            Zone::Avail => el
+                .cursor_grab()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    this.pick(id.to_string(), false, false, f32::from(ev.position.x), f32::from(ev.position.y));
+                    cx.stop_propagation();
+                }))
+                .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| this.zone(Over::Avail, cx))),
+        };
+        // in edit mode every tile shakes a little, each on its own beat
+        if self.editing && animate && zone != Zone::Rest && !carried {
+            el.with_animation(("cc-jig", key + if zone == Zone::Avail { 100 } else { 0 }), Animation::new(Duration::from_millis(260)).repeat(), move |e, p| {
+                let (dx, dy) = ed::jiggle(key, p);
+                e.left(px(dx)).top(px(dy))
             })
             .into_any_element()
+        } else {
+            el.into_any_element()
+        }
     }
 
     fn widget_view(&self, i: usize, w: &(String, Box<dyn CcWidget>), cx: &mut Context<Self>) -> AnyElement {
@@ -829,73 +1060,84 @@ impl Panel {
         let id = w.0.clone();
         let accent = self.accent;
         let editing = self.editing;
-        let wob = if self.phase ^ (i % 2 == 0) { -1.0 } else { 1.0 };
         let rm_id = id.clone();
-        let drop_id = id.clone();
-        let drag_id = id.clone();
+        let pick_id = id.clone();
+        let zone_id = id.clone();
+        let carried = self.carry.as_ref().is_some_and(|c| c.held.widget && c.held.id == id);
+        let target = self.carry.as_ref().is_some_and(|c| c.held.widget && !carried) && matches!(&self.over, Some(Over::Widget(o)) if *o == id);
         let badge = div()
             .id(("ccw-minus", i))
             .absolute()
-            .top(px(4.))
-            .left(px(4.))
-            .w(px(18.))
-            .h(px(18.))
-            .rounded(px(9.))
+            .top(px(8.))
+            .left(px(8.))
+            .w(px(20.))
+            .h(px(20.))
+            .rounded(px(10.))
             .flex()
             .items_center()
             .justify_center()
-            .bg(Tint::new(0xE5484D, 1.0).hsla())
+            .bg(Tint::new(0xFF453A, 1.0).hsla())
             .text_color(Tint::new(0xFFFFFF, 1.0).hsla())
-            .text_size(px(14.))
+            .text_size(px(15.))
             .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.remove_widget(&rm_id, cx);
             }))
             .child("\u{2212}");
-        div()
+        let el = div()
             .id(("ccw", i))
             .relative()
             .flex_none()
-            .when(editing, |d| d.top(px(wob * 0.8)))
             .w(px(width))
             .h(px(height))
             .rounded(px(tk.radius_module))
-            .bg(Tint::new(module.0, f32::from(module.1) / 255.0).hsla())
+            .bg(if target { Tint::new(accent, 0.3).hsla() } else { Tint::new(module.0, f32::from(module.1) / 255.0).hsla() })
             .overflow_hidden()
+            .when(carried, |d| d.opacity(0.3))
             .child(w.1.render(&ctx))
             .when(editing, move |d| {
                 d.child(badge)
                     .cursor_grab()
-                    .on_drag(Drag { id: drag_id, widget: true, accent }, |d: &Drag, _, _, cx| cx.new(|_| d.clone()))
-                    .drag_over::<Drag>(move |s, _, _, _| s.bg(Tint::new(accent, 0.25).hsla()))
-                    .on_drop(cx.listener(move |this, d: &Drag, _, cx| {
-                        if d.widget {
-                            this.move_widget(&d.id, &drop_id);
-                            cx.notify();
-                        }
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        this.pick(pick_id.clone(), true, true, f32::from(ev.position.x), f32::from(ev.position.y));
+                        cx.stop_propagation();
                     }))
+                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.zone(Over::Widget(zone_id.clone()), cx)))
+            });
+        if editing && self.animate() && !carried {
+            el.with_animation(("ccw-jig", i), Animation::new(Duration::from_millis(260)).repeat(), move |e, p| {
+                let (dx, dy) = ed::jiggle(i + 3, p);
+                e.left(px(dx)).top(px(dy))
             })
             .into_any_element()
+        } else {
+            el.into_any_element()
+        }
     }
 
+    /// A header button of the editor: a 30 px pill (Done is the blue one).
     fn button(&self, id: &'static str, label: String, strong: bool, cx: &mut Context<Self>, f: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> AnyElement {
         let (text, _) = self.colours();
         let tk = self.tk;
         let module = if self.dark { tk.module_dark } else { tk.module_light };
-        let accent = self.accent;
+        let accent = if strong { 0x0A84FF } else { self.accent };
         div()
             .id(id)
-            .h(px(lay::FOOTER_H - 4.0))
+            .h(px(30.))
             .px(px(14.))
+            .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(tk.radius_module * 0.6))
-            .text_size(px(tk.text_body))
+            .rounded(px(15.))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
-            .bg(if strong { Tint::new(accent, 1.0).hsla() } else { Tint::new(module.0, f32::from(module.1) / 255.0).hsla() })
+            .bg(if strong { Tint::new(accent, 1.0).hsla() } else if self.dark { Tint::new(0xFFFFFF, 0.2).hsla() } else { Tint::new(module.0, f32::from(module.1) / 255.0).hsla() })
             .text_color(if strong { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| f(this, cx)))
             .child(label)
             .into_any_element()
@@ -996,14 +1238,13 @@ impl Panel {
             .into_any_element()
     }
 
-    /// The Add sheet: one row for each tile and widget not shown yet.
+    /// The Add widget sheet: one row for each widget not shown yet (tiles are added from the edit screen).
     fn sheet(&self, cx: &mut Context<Self>) -> AnyElement {
         let tk = self.tk;
         let (text, muted) = self.colours();
         let module = if self.dark { tk.module_dark } else { tk.module_light };
         let dark = self.dark;
         let mut col = div().id("cc-sheet").flex_1().min_h(px(0.)).overflow_y_scroll().flex().flex_col().gap(px(6.));
-        let shown_t = &self.tiles;
         let mut any = false;
         let row = |id: String, glyph: &'static str, name: String, hint: &'static str| {
             div()
@@ -1022,13 +1263,6 @@ impl Panel {
                 .child(div().flex_1().truncate().text_size(px(tk.text_body)).text_color(Tint::new(text, 1.0).hsla()).child(name))
                 .child(div().text_size(px(tk.text_small)).text_color(Tint::new(muted, 1.0).hsla()).child(hint))
         };
-        for id in lay::remaining(cc_tiles::ALL.iter().map(|t| t.id), shown_t) {
-            let Some(t) = cc_tiles::get(id) else { continue };
-            any = true;
-            let missing = self.installed.get(t.id) == Some(&false);
-            let name = if missing { format!("{} {}", crate::t!("Yükle"), crate::i18n::t(t.title)) } else { crate::i18n::t(t.title).to_string() };
-            col = col.child(row(format!("add-t-{id}"), t.glyph, name, "+").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.add_tile(id, cx))));
-        }
         let shown_w: Vec<String> = self.widgets.iter().map(|(i, _)| i.clone()).collect();
         for id in lay::remaining(cc_widgets::REGISTRY.iter().map(|(i, ..)| *i), &shown_w) {
             let Some((_, title, _, _)) = cc_widgets::REGISTRY.iter().find(|(i, ..)| *i == id) else { continue };
@@ -1101,7 +1335,15 @@ impl Panel {
                 .font_family(crate::icons::windows_theme_font_family())
                 .child(t.glyph)
         };
-        let inner = if crate::settings::animations() {
+        let breathing = self.animate() && !pressed && self.breathe.as_deref() == Some(id);
+        let inner = if breathing {
+            circle(btn, Tint::new(to.0, to.1).hsla())
+                .with_animation("cc-breathe-r", Animation::new(Duration::from_millis(1600)).repeat().with_easing(ease_in_out), move |_, p| {
+                    let o = 0.03 * btn * (1.0 - (2.0 * p - 1.0).abs());
+                    circle(btn - o, Tint::new(to.0, to.1).hsla())
+                })
+                .into_any_element()
+        } else if crate::settings::animations() {
             circle(btn, Tint::new(to.0, to.1).hsla())
                 .with_animation(("cc-rt", key), Animation::new(Duration::from_millis(if pressed { v6::PRESS_MS } else { v6::FADE_MS })).with_easing(ease_out_quint()), move |_, t| {
                     let size = if pressed { btn * (v6::PRESS_SCALE + (1.0 - v6::PRESS_SCALE) * t) } else { btn };
@@ -1127,15 +1369,97 @@ impl Panel {
                 this.start_hold(Some(id), cx);
                 cx.stop_propagation();
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.stop_hold(cx)))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover_tile(id, *on, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if std::mem::take(&mut this.fired) || this.editing {
                     return;
                 }
                 this.press(t, cx);
             }))
+            .relative()
             .child(inner)
+            .children(self.ring_el(id, btn, btn / 2.0))
             .into_any_element()
+    }
+
+    /// The pencil under the resting tiles: opens the editor (so does holding a tile).
+    fn pencil(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (text, _) = self.colours();
+        let dark = self.dark;
+        div()
+            .h(px(ed::PENCIL_H))
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_end()
+            .child(
+                div()
+                    .id("cc-pencil")
+                    .w(px(ed::PENCIL_H))
+                    .h(px(ed::PENCIL_H))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(ed::PENCIL_H / 2.0))
+                    .bg(Tint::new(0xFFFFFF, 0.14).hsla())
+                    .text_color(Tint::new(text, 1.0).hsla())
+                    .text_size(px(11.))
+                    .font_family(crate::icons::windows_theme_font_family())
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::t!("Düzenle").to_string()).build(w, cx))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.enter_edit(cx)))
+                    .child("\u{E70F}"),
+            )
+            .into_any_element()
+    }
+
+    /// What the pointer carries in edit mode, drawn under it: lifted (bigger, with a shadow).
+    fn carried_el(&self) -> Option<AnyElement> {
+        let c = self.carry.as_ref()?;
+        let tk = self.tk;
+        let (text, _) = self.colours();
+        let module = if self.dark { tk.module_dark } else { tk.module_light };
+        let (x, y, n) = (c.x, c.y, self.drag_n);
+        let animate = self.animate();
+        let lift = move |el: Div, p: f32, w: f32, h: f32| {
+            let k = 1.0 + 0.06 * p;
+            let (kw, kh) = (w * k, h * k);
+            el.left(px(x - kw / 2.0)).top(px(y - kh / 2.0)).w(px(kw)).h(px(kh))
+        };
+        let (w, h, el) = if c.held.widget {
+            let size = self.widgets.iter().find(|(i, _)| *i == c.held.id).map(|(_, w)| w.size()).unwrap_or(Size::Small);
+            let (cols, _) = size.cells();
+            let w = f32::from(cols) * lay::cell(tk.gap) + f32::from(cols - 1) * tk.gap;
+            let h = lay::widget_h(size, tk.gap);
+            (w, h, div().rounded(px(tk.radius_module)).bg(Tint::new(module.0, 0.95).hsla()))
+        } else {
+            let t = cc_tiles::get(&c.held.id)?;
+            let on = self.states.get(t.id).copied().flatten() == Some(true) && c.held.from_active;
+            (
+                44.0,
+                44.0,
+                div()
+                    .rounded(px(22.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(if on { Tint::new(self.on_colour(t.id), 1.0).hsla() } else { Tint::new(module.0, 1.0).hsla() })
+                    .text_color(if on { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
+                    .text_size(px(18.))
+                    .font_family(crate::icons::windows_theme_font_family())
+                    .child(t.glyph),
+            )
+        };
+        let el = el.absolute().shadow_lg();
+        Some(if animate {
+            el.with_animation(("cc-lift", n), Animation::new(Duration::from_millis(120)).with_easing(ease_out_quint()), move |e, p| lift(e, p, w, h)).into_any_element()
+        } else {
+            lift(el, 1.0, w, h).into_any_element()
+        })
     }
 
     fn now_playing(&self, side: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -1212,6 +1536,31 @@ impl Panel {
             .into_any_element()
     }
 
+    /// The widgets' grid (a drop place for a carried widget in edit mode).
+    fn widgets_area(&self, root: Stateful<Div>, sizes: &[Size], cx: &mut Context<Self>) -> Stateful<Div> {
+        if self.widgets.is_empty() {
+            return root;
+        }
+        let mut area = div()
+            .id("cc-widgets")
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(px(self.tk.gap))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.start_hold(None, cx);
+                cx.stop_propagation();
+            }));
+        for row in lay::pack(sizes) {
+            let mut line = div().flex().flex_none().flex_row().gap(px(self.tk.gap));
+            for i in row {
+                line = line.child(self.widget_view(i, &self.widgets[i], cx));
+            }
+            area = area.child(line);
+        }
+        root.child(area)
+    }
+
     /// The sliders (brightness, volume) with the auto-brightness switch under them.
     fn sliders_slot(&self, ctx: &Ctx, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sl = self.sliders.clone()?;
@@ -1269,8 +1618,24 @@ impl Render for Panel {
         let mut root = div()
             .id("cc-root")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.start_hold(None, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                this.stop_hold(cx);
+                if this.editing {
+                    this.release(cx);
+                }
+            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                if this.editing {
+                    this.release(cx);
+                }
+            }))
+            .when(self.editing, |d| {
+                d.on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                    this.motion(f32::from(ev.position.x), f32::from(ev.position.y), ev.pressed_button == Some(MouseButton::Left), cx);
+                }))
+            })
             .track_focus(&self.focus)
+            .relative()
             .size_full()
             .p(px(tk.pad))
             .flex()
@@ -1320,73 +1685,112 @@ impl Render for Panel {
             };
         } else if self.adding {
             root = root.child(self.sheet(cx));
-        } else {
-            let mut grid = div().flex().flex_none().flex_col().gap(px(tk.gap));
-            if !self.editing {
-                root = root.child(self.top_row(cx));
-            }
-            for (r, chunk) in self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().collect::<Vec<_>>().chunks(lay::TILE_COLS).enumerate() {
-                let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
-                for (c, t) in chunk.iter().enumerate() {
-                    line = line.child(self.tile_view(r * lay::TILE_COLS + c, *t, cx));
-                }
-                grid = grid.child(line);
-            }
-            if self.editing {
-                root = root.child(grid);
-            }
-            if let Some(s) = self.sliders_slot(&ctx, cx) {
-                root = root.child(s);
-            }
-            if !self.widgets.is_empty() {
-                let mut area = div()
-                    .id("cc-widgets")
+            root = root.child(
+                div()
                     .flex()
-                    .flex_none()
-                    .flex_col()
+                    .flex_row()
+                    .items_center()
+                    .justify_end()
                     .gap(px(tk.gap))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| { this.start_hold(None, cx); cx.stop_propagation(); }))
-                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1));
-                for row in lay::pack(&sizes) {
-                    let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
-                    for i in row {
-                        line = line.child(self.widget_view(i, &self.widgets[i], cx));
-                    }
-                    area = area.child(line);
-                }
-                root = root.child(area);
-            }
-            root = root.child(self.power_row(cx));
-        }
-        if self.editing && self.detail.is_none() {
-            let footer = div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_end()
-                .gap(px(tk.gap))
-                .h(px(lay::FOOTER_H))
-                .when(!self.adding, |d| d.child(self.button("cc-add", format!("+ {}", crate::t!("Widget ekle")), false, cx, |this, cx| this.open_sheet(cx))))
-                .when(self.adding, |d| {
-                    d.child(self.button("cc-cancel", crate::t!("İptal").to_string(), false, cx, |this, cx| {
+                    .h(px(lay::FOOTER_H))
+                    .child(self.button("cc-cancel", crate::t!("İptal").to_string(), false, cx, |this, cx| {
                         this.adding = false;
                         this.apply_size(cx);
                         cx.notify();
                     }))
-                })
-                .child(self.button("cc-done", crate::t!("Bitti").to_string(), true, cx, |this, cx| this.leave_edit(cx)));
-            root = root.child(footer);
-        } else if self.hint && !self.adding && self.detail.is_none() {
+                    .child(self.button("cc-done", crate::t!("Bitti").to_string(), true, cx, |this, cx| this.leave_edit(cx))),
+            );
+        } else if self.editing {
+            let list: Vec<Tile> = self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().collect();
+            // header: Reset and + Widget on the left, Done on the right
             root = root.child(
                 div()
-                    .h(px(lay::HINT_H))
                     .flex()
+                    .flex_none()
+                    .flex_row()
                     .items_center()
-                    .justify_center()
-                    .text_size(px(tk.text_small))
-                    .text_color(Tint::new(muted, 1.0).hsla())
-                    .child(crate::t!("Düzenlemek için 1 sn basılı tut")),
+                    .gap(px(8.))
+                    .h(px(lay::FOOTER_H))
+                    .child(self.button("cc-reset", crate::t!("Sıfırla").to_string(), false, cx, |this, cx| this.reset(cx)))
+                    .child(self.button("cc-add", format!("+ {}", crate::t!("Widget ekle")), false, cx, |this, cx| this.open_sheet(cx)))
+                    .child(div().flex_1())
+                    .child(self.button("cc-done", crate::t!("Bitti").to_string(), true, cx, |this, cx| this.leave_edit(cx))),
             );
+            // active tiles, in order; the empty room after the last one is "the end"
+            let mut active = div()
+                .id("cc-active")
+                .flex()
+                .flex_none()
+                .flex_col()
+                .gap(px(tk.gap))
+                .min_h(px(lay::tile(tk.gap)))
+                .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| this.zone(Over::End, cx)));
+            for (r, chunk) in list.chunks(lay::TILE_COLS).enumerate() {
+                let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
+                for (c, t) in chunk.iter().enumerate() {
+                    line = line.child(self.tile_cell(r * lay::TILE_COLS + c, *t, Zone::Active(r * lay::TILE_COLS + c), cx));
+                }
+                active = active.child(line);
+            }
+            root = root.child(active);
+            // divider with its label, then the tiles that are not shown
+            let line = |d: Div| d.flex_1().h(px(1.)).bg(Tint::new(text, 0.15).hsla());
+            root = root.child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(ed::DIV_H))
+                    .child(line(div()))
+                    .child(div().text_size(px(tk.text_small)).text_color(Tint::new(muted, 1.0).hsla()).child(crate::t!("Karo eklemek için basılı tutup sürükle")))
+                    .child(line(div())),
+            );
+            let mut avail = div()
+                .id("cc-avail")
+                .flex()
+                .flex_none()
+                .flex_col()
+                .gap(px(tk.gap))
+                .h(px(ed::AVAIL_H))
+                .overflow_y_scroll()
+                .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| this.zone(Over::Avail, cx)));
+            let rest: Vec<Tile> = lay::remaining(cc_tiles::ALL.iter().map(|t| t.id), &self.tiles).into_iter().filter_map(|id| cc_tiles::get(id)).copied().collect();
+            for (r, chunk) in rest.chunks(lay::TILE_COLS).enumerate() {
+                let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
+                for (c, t) in chunk.iter().enumerate() {
+                    line = line.child(self.tile_cell(r * lay::TILE_COLS + c, *t, Zone::Avail, cx));
+                }
+                avail = avail.child(line);
+            }
+            root = root.child(avail);
+            root = self.widgets_area(root, &sizes, cx);
+            root = root.child(self.power_row(cx));
+        } else {
+            root = root.child(self.top_row(cx));
+            let list: Vec<Tile> = self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().collect();
+            if list.len() > 4 {
+                // the tiles after the fourth: rows of their own (they were saved but never shown before)
+                let mut grid = div().flex().flex_none().flex_col().gap(px(tk.gap));
+                for (r, chunk) in list[4..].chunks(lay::TILE_COLS).enumerate() {
+                    let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));
+                    for (c, t) in chunk.iter().enumerate() {
+                        line = line.child(self.tile_cell(4 + r * lay::TILE_COLS + c, *t, Zone::Rest, cx));
+                    }
+                    grid = grid.child(line);
+                }
+                root = root.child(grid);
+            }
+            root = root.child(self.pencil(cx));
+            if let Some(s) = self.sliders_slot(&ctx, cx) {
+                root = root.child(s);
+            }
+            root = self.widgets_area(root, &sizes, cx);
+            root = root.child(self.power_row(cx));
+        }
+        if let Some(c) = self.carried_el() {
+            root = root.child(c);
         }
         let root = root.relative();
         if crate::settings::animations() {
