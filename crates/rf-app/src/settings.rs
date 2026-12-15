@@ -1795,6 +1795,9 @@ pub struct Settings {
     pub topbar_all_monitors: bool,
     /// Hide the top bar while a full-screen app or game is in front on its monitor.
     pub topbar_hide_fullscreen: bool,
+    /// Premium glass for the top bar: the engine's frosted glass behind it, glass chips, accent hover glow, a fade in at start. On by
+    /// default (Hesam asked for it); off keeps the lean look.
+    pub topbar_premium_glass: bool,
     /// The Control Center's look: 0 iOS glass, 1 Material, 2 Rice (`topbar/cc_theme.rs`).
     pub cc_theme: u8,
     /// The Control Center's tiles and widgets in order, as `t:<tile>` and `w:<widget>` (`topbar/cc_layout.rs`). Empty: the default set.
@@ -2380,6 +2383,7 @@ impl Default for Settings {
             topbar_template: 1,
             topbar_all_monitors: false,
             topbar_hide_fullscreen: true,
+            topbar_premium_glass: true,
             cc_theme: 0,
             cc_layout: Vec::new(),
             cc_hold_ms: 600,

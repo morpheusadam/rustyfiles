@@ -10,6 +10,16 @@ pub const CRITICAL: u32 = 0xFF6B6B;
 pub const OK: u32 = 0x6CCB5F;
 pub const POWER: u32 = 0xFF8A8A;
 
+/// Premium glass tokens (mockup section 3, Glass): bar outline, top highlight, chip wash and border, the accent glow of a hovered
+/// button, the share of the template's fill kept while the engine's glass is behind the bar, and the fade-in at start (ms).
+pub const PREMIUM_OUTLINE: f32 = 0.12;
+pub const PREMIUM_HIGHLIGHT: f32 = 0.08;
+pub const PREMIUM_CHIP_FILL: f32 = 0.06;
+pub const PREMIUM_CHIP_BORDER: f32 = 0.06;
+pub const PREMIUM_HOVER_GLOW: f32 = 0.16;
+pub const PREMIUM_FILL_SHARE: f32 = 0.45;
+pub const PREMIUM_FADE_MS: u64 = 380;
+
 /// A reading is drawn on a rounded chip when a template asks for one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chip {
@@ -167,6 +177,18 @@ impl Template {
 
     pub fn of(id: u8) -> Template {
         Self::ALL[usize::from(id).min(Self::ALL.len() - 1)]
+    }
+
+    /// The same look in premium glass: a lighter outline floor, a shadow when it floats, and glass chips (not on the text-first minimal one).
+    pub fn premium(mut self) -> Template {
+        self.outline = self.outline.max(PREMIUM_OUTLINE);
+        self.shadow = self.shadow || self.margin > 0.0;
+        self.chip = match self.chip {
+            Some(c) => Some(Chip { fill: c.fill.max(PREMIUM_CHIP_FILL), border: c.border.max(PREMIUM_CHIP_BORDER), ..c }),
+            None if self.icons => Some(Chip { height: (self.height - 10.0).clamp(20.0, 28.0), pad: 7.0, radius: 8.0, fill: PREMIUM_CHIP_FILL, border: PREMIUM_CHIP_BORDER, buttons: false }),
+            None => None,
+        };
+        self
     }
 
     /// What the bar's window needs in height: the bar and its margin above and below (the shadow falls into the lower one).

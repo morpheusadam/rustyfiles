@@ -36,6 +36,23 @@ pub struct TopBar {
 
 /// Set when edit mode wrote the settings; the bar's timer then reads them again.
 static SAVED: AtomicBool = AtomicBool::new(false);
+/// Premium glass is on, and the engine's glass really runs behind the bar (set by the bar's timer, read while drawing).
+static PREMIUM: AtomicBool = AtomicBool::new(false);
+static GLASS_LIVE: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn set_premium(on: bool, glass: bool) {
+    PREMIUM.store(on, Ordering::Relaxed);
+    GLASS_LIVE.store(on && glass, Ordering::Relaxed);
+}
+
+fn premium() -> bool {
+    PREMIUM.load(Ordering::Relaxed)
+}
+
+/// What a hovered button gets: the accent's glow in premium glass, else the usual wash.
+fn hover_bg(dark: bool) -> Hsla {
+    if premium() { Tint::new(template::ACCENT, template::PREMIUM_HOVER_GLOW).hsla() } else { look::hover_fill(dark).hsla() }
+}
 
 /// Another module of the bar wrote the settings (the Control Center's layout); the bar reads them again.
 pub(super) fn mark_saved() {
@@ -264,7 +281,7 @@ impl TopBar {
         let d = match open {
             Some(exe) => d
                 .cursor_pointer()
-                .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                .hover(move |s| s.bg(hover_bg(dark)))
                 .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                 .on_click(move |_, _, _| config::launch(exe, &[])),
             None => d,
@@ -312,7 +329,7 @@ impl TopBar {
                     .cursor_pointer()
                     .text_size(px(self.tpl().icon))
                     .when(has_glyph, |d| d.font_family(font))
-                    .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                    .hover(move |s| s.bg(hover_bg(dark)))
                     .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                     .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(w, cx))
                     .on_click(move |_, _, _| config::launch(&cmd, &args))
@@ -359,7 +376,7 @@ impl TopBar {
             .text_size(px(self.tpl().icon))
             .text_color(colour.hsla())
             .font_family(crate::icons::windows_theme_font_family())
-            .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+            .hover(move |s| s.bg(hover_bg(dark)))
             .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
             .on_click(move |_, window, cx| {
@@ -392,7 +409,7 @@ impl TopBar {
                 .items_center()
                 .rounded(px(6.))
                 .cursor_pointer()
-                .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                .hover(move |s| s.bg(hover_bg(dark)))
                 .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                 .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{} {}", t!("Masaüstü"), i + 1)).build(w, cx))
                 .on_click(move |_, _, _| {
@@ -529,6 +546,13 @@ impl TopBar {
         let dark = rf_win::accent::system_is_dark();
         let tpl = self.tpl();
         let line = Template::wash(dark, tpl.outline).hsla();
+        // over the engine's glass the plate only tints it; without the glass it keeps the template's own opacity
+        let live = GLASS_LIVE.load(Ordering::Relaxed);
+        let mut fill = tpl.fill_tint(dark);
+        if live {
+            fill.alpha *= template::PREMIUM_FILL_SHARE;
+        }
+        let fill = fill.hsla();
         div()
             .h(px(self.cfg.height))
             .flex()
@@ -536,10 +560,15 @@ impl TopBar {
             .px(px(tpl.pad_x))
             .gap(px(tpl.gap))
             .rounded(px(tpl.radius))
-            .bg(tpl.fill_tint(dark).hsla())
+            .bg(fill)
             .when(tpl.outline > 0.0 && tpl.margin > 0.0, |d| d.border_1().border_color(line))
             .when(tpl.outline > 0.0 && tpl.margin == 0.0, |d| d.border_b_1().border_color(line))
-            .when(tpl.shadow, |d| d.shadow_lg())
+            .when(tpl.shadow && !live, |d| d.shadow_lg())
+            .when(premium(), |d| {
+                // the soft top highlight inside the rim (mockup: inset 0 1px rgba(255,255,255,.08))
+                let r = tpl.radius.max(2.0);
+                d.relative().child(div().absolute().top(px(0.)).left(px(r)).right(px(r)).h(px(1.)).bg(Template::wash(dark, template::PREMIUM_HIGHLIGHT).hsla()))
+            })
     }
 }
 
@@ -556,7 +585,7 @@ impl TopBar {
             .cursor_pointer()
             .font_family(crate::icons::windows_theme_font_family())
             .text_size(px(10.))
-            .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+            .hover(move |s| s.bg(hover_bg(dark)))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
             .child(glyph.to_string())
     }
@@ -659,7 +688,7 @@ impl TopBar {
             .rounded(px(8.))
             .cursor_pointer()
             .when(accent, |d| d.bg(Tint::new(template::ACCENT, 0.9).hsla()).text_color(Tint::new(0x101216, 1.0).hsla()))
-            .when(!accent, |d| d.hover(move |s| s.bg(look::hover_fill(dark).hsla())))
+            .when(!accent, |d| d.hover(move |s| s.bg(hover_bg(dark))))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
             .child(div().font_family(crate::icons::windows_theme_font_family()).text_size(px(self.tpl().icon)).child(glyph.to_string()))
             .child(crate::i18n::t(label))
@@ -687,7 +716,23 @@ impl TopBar {
 }
 
 impl Render for TopBar {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let el = self.render_bar(window, cx);
+        if premium() {
+            // the bar fades in once when it starts (or when premium glass is switched on)
+            div()
+                .size_full()
+                .child(el)
+                .with_animation("topbar-fade-in", Animation::new(Duration::from_millis(template::PREMIUM_FADE_MS)).with_easing(ease_out_quint()), |d, t| d.opacity(t))
+                .into_any_element()
+        } else {
+            el
+        }
+    }
+}
+
+impl TopBar {
+    fn render_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         let tpl = self.tpl();
         let plan = self.cfg.plan.clone();

@@ -172,6 +172,8 @@ pub struct Prefs {
     pub font: f32,
     pub clock: Clock,
     pub buttons: Vec<Button>,
+    /// Premium glass is on (`Settings::topbar_premium_glass`): the template is already its premium form.
+    pub premium: bool,
 }
 
 impl Prefs {
@@ -191,7 +193,9 @@ impl Default for Prefs {
 pub fn build(s: &Settings, file: &Config) -> Prefs {
     let own = config::parse_launchers(&s.topbar_launchers);
     let template = Template::of(s.topbar_template);
+    let template = if s.topbar_premium_glass { template.premium() } else { template };
     Prefs {
+        premium: s.topbar_premium_glass,
         plan: plan(s),
         template,
         // 0: the template's own
