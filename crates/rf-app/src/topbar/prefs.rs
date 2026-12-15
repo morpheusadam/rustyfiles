@@ -239,7 +239,7 @@ mod tests {
         let p = plan(&Settings::default());
         assert_eq!(p.left, [Widget::Desktops, Widget::Launchers]);
         assert_eq!(p.middle, [Widget::Clock]);
-        assert_eq!(p.right, [Widget::Cpu, Widget::Ram, Widget::Net, Widget::Lang, Widget::Battery]);
+        assert_eq!(p.right, [Widget::Cpu, Widget::Ram, Widget::Net, Widget::Wifi, Widget::Lang, Widget::Battery, Widget::Notify, Widget::Quick]);
     }
 
     #[test]
