@@ -848,6 +848,11 @@ pub fn main() {
         let rest: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(rf_win::desktop::shared_delete::helper_main(&rest));
     }
+    // `--notify "title|body|app"`: hands one notification to the running top bar and ends; before the wait for an older copy, since
+    // it must not hold anything up (see topbar::notif)
+    if std::env::args().nth(1).as_deref() == Some("--notify") {
+        std::process::exit(topbar::notif::cli_main(std::env::args().nth(2).as_deref()));
+    }
     start_mark("main");
     shell::timing::mark("main");
     wait_for_the_old_one();

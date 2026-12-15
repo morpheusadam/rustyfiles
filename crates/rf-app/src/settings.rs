@@ -1855,6 +1855,16 @@ pub struct Settings {
     pub topbar_w_app: u8,
     /// Where the top bar shows the user button with its power menu: 0 off, else side*10+place (side 1 left, 2 middle, 3 right; place 1..9).
     pub topbar_w_user: u8,
+    /// The top bar shows its own notification banners and Center (the bell opens it). Off by default: the bar then leaves notifications to Windows.
+    pub topbar_notif_banners: bool,
+    /// Where the notification banners and the Center open: 0 under the middle of the top bar, 1 under its right end.
+    pub topbar_notif_position: u8,
+    /// Do not disturb: new notifications are listed in the Center but get no banner.
+    pub topbar_notif_dnd: bool,
+    /// The sound played with a new banner: 0 the built-in chime, 1 the Windows notification sound, 2 a .wav file of the user's, 3 none.
+    pub topbar_notif_sound: u8,
+    /// The .wav file played when `topbar_notif_sound` is 2 (empty: the built-in chime).
+    pub topbar_notif_sound_file: String,
     /// How big the whole dock is (small / medium / large / extra large; medium is the dock as it always was).
     pub dock_size: crate::dock::size_pref::DockSizePref,
     /// A dock on every monitor, not only the primary one (on by default; the dock itself is opt-in). The other
@@ -2410,6 +2420,11 @@ impl Default for Settings {
             topbar_w_bluetooth: 0,
             topbar_w_app: 0,
             topbar_w_user: 0,
+            topbar_notif_banners: false,
+            topbar_notif_position: 0,
+            topbar_notif_dnd: false,
+            topbar_notif_sound: 0,
+            topbar_notif_sound_file: String::new(),
             dock_size: Default::default(),
             dock_all_monitors: true,
             dock_apps_where: DockAppsWhere::All,
