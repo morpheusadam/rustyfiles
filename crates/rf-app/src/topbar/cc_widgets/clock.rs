@@ -72,20 +72,23 @@ impl CcWidget for Clock {
             },
         )
         .size_full();
-        let side = (ctx.height - 20.0).min(46.0);
+        use crate::topbar::cc_theme::v6 as v;
+        let side = v::CLOCK_FACE.min(ctx.height - 2.0 * v::CARD_PAD);
+        let dot: Hsla = rgba((v::ORANGE << 8) | 0xFF).into();
+        let dot_d = 6.0;
         look.module()
-            .p(px(10.))
+            .p(px(v::CARD_PAD))
             .flex_row()
             .items_center()
-            .gap(px(10.))
-            .child(div().w(px(side)).h(px(side)).flex_none().child(dial))
+            .gap(px(12.))
+            .child(div().relative().w(px(side)).h(px(side)).flex_none().child(dial).child(div().absolute().top(px((side - dot_d) / 2.0)).left(px((side - dot_d) / 2.0)).size(px(dot_d)).rounded_full().bg(dot)))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .child(div().h(px(26.)).flex().items_center().text_size(px(22.)).font_weight(FontWeight::BOLD).child(time))
-                    .child(div().h(px(15.)).flex().items_center().child(look.small(date))),
+                    .child(div().h(px(v::CLOCK_TIME + 4.0)).flex().items_center().text_size(px(v::CLOCK_TIME)).font_weight(FontWeight::BOLD).child(time))
+                    .child(div().h(px(16.)).flex().items_center().child(look.small(date).text_size(px(v::CLOCK_DATE)))),
             )
             .into_any_element()
     }

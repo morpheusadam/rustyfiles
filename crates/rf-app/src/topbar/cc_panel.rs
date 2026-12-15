@@ -22,7 +22,7 @@ use rf_win::sysstatus::media::{self, MediaSession, Transport};
 
 use super::cc_layout::{self as lay, Plan};
 use super::cc_panels::{BAR_H, BtPanel, SlidersSection, WifiPanel};
-use super::cc_theme::{SliderShape, ToggleShape, Tokens};
+use super::cc_theme::{SliderShape, ToggleShape, Tokens, v6};
 use super::cc_tiles::{self, Tile};
 use super::cc_widgets::{self, CcWidget, Ctx, Size};
 use crate::dock::look::{self, Tint};
@@ -36,12 +36,25 @@ const AUTO_H: f32 = 32.0;
 fn sliders_h(tk: &Tokens) -> f32 {
     let rows = match tk.slider {
         SliderShape::TallPill => 150.0,
-        SliderShape::WideBar => 3.0 * BAR_H + 2.0 * tk.gap,
+        // the real number of rows (laptop screen, each external monitor, volume): the window must fit them exactly
+        SliderShape::WideBar => match SlidersSection::rows_now() {
+            0 => 0.0,
+            n => n as f32 * BAR_H + (n as f32 - 1.0) * tk.gap,
+        },
         SliderShape::Hairline => 3.0 * 48.0 + 2.0 * tk.gap,
     };
     // only the tall-pill theme keeps the auto-brightness row under the sliders (the others have its tile)
     if tk.slider == SliderShape::TallPill { rows + tk.gap + AUTO_H } else { rows }
 }
+/// A colour between two (rgb, alpha) pairs.
+fn lerp_tint(a: (u32, f32), b: (u32, f32), t: f32) -> Hsla {
+    let ch = |sh: u32| {
+        let (x, y) = (((a.0 >> sh) & 0xFF) as f32, ((b.0 >> sh) & 0xFF) as f32);
+        ((x + (y - x) * t).round() as u32) & 0xFF
+    };
+    Tint::new((ch(16) << 16) | (ch(8) << 8) | ch(0), a.1 + (b.1 - a.1) * t).hsla()
+}
+
 /// How long a hold on Wi-Fi or Bluetooth takes to open the detail view, milliseconds.
 const DETAIL_MS: u64 = 450;
 /// A press of the bar button this soon after the panel closed itself (the click that took its focus) does not open it again.
@@ -267,6 +280,10 @@ struct Panel {
     dirty: bool,
     /// Built when the panel opens, dropped when it closes.
     sliders: Option<Entity<SlidersSection>>,
+    /// How many slider rows the window was last sized for.
+    sl_rows: usize,
+    /// The round button last pressed and a counter that restarts its press bounce.
+    bounce: (&'static str, usize),
     detail: Option<Detail>,
     /// A detail view asked for by a long press; built at the next draw, which has the window it needs.
     want: Option<&'static str>,
@@ -305,6 +322,8 @@ impl Panel {
             fired: false,
             dirty: false,
             sliders: None,
+            sl_rows: 0,
+            bounce: ("", 0),
             detail: None,
             want: None,
             media: None,
@@ -354,6 +373,19 @@ impl Panel {
             s.set_dark(dark, cx);
             s.on_open(cx);
         });
+        self.sl_rows = SlidersSection::rows_now();
+        // monitors and the audio device show up after the open: the window follows the real row count
+        cx.observe(&sl, |this, _, cx| {
+            let n = SlidersSection::rows_now();
+            if n != this.sl_rows {
+                this.sl_rows = n;
+                if this.open {
+                    this.apply_size(cx);
+                }
+                cx.notify();
+            }
+        })
+        .detach();
         self.sliders = Some(sl);
         let now = self.now.clone();
         self.media = Some(media::subscribe(move |snap| {
@@ -871,26 +903,49 @@ impl Panel {
 
     fn power_button(&self, id: &'static str, glyph: &'static str, tip: &'static str, p: Pw, cx: &mut Context<Self>) -> AnyElement {
         let (text, _) = self.colours();
-        let tk = self.tk;
         let dark = self.dark;
-        let module = if dark { tk.module_dark } else { tk.module_light };
         let red = p == Pw::Shutdown;
+        let fill = if red { v6::POWER_OFF_FILL } else { v6::POWER_FILL };
+        let bg = Tint::new(fill.0, f32::from(fill.1) / 255.0).hsla();
+        let fg = if red { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() };
+        let btn = v6::POWER_BTN;
+        let pressed = self.bounce.0 == id;
+        let circle = move |size: f32| {
+            div()
+                .w(px(size))
+                .h(px(size))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(size / 2.0))
+                .bg(bg)
+                .text_color(fg)
+                .text_size(px(18.))
+                .font_family(crate::icons::windows_theme_font_family())
+                .child(if glyph.is_empty() { Icon::new(L::LogOut).size(px(18.)).into_any_element() } else { glyph.into_any_element() })
+        };
+        let inner = if pressed && crate::settings::animations() {
+            circle(btn)
+                .with_animation(("cc-pw", self.bounce.1), Animation::new(Duration::from_millis(v6::PRESS_MS)).with_easing(ease_out_quint()), move |_, t| {
+                    circle(btn * (v6::PRESS_SCALE + (1.0 - v6::PRESS_SCALE) * t))
+                })
+                .into_any_element()
+        } else {
+            circle(btn).into_any_element()
+        };
         div()
             .id(id)
-            .w(px(lay::POWER_H))
-            .h(px(lay::POWER_H))
+            .w(px(btn))
+            .h(px(btn))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(lay::POWER_H / 2.0))
-            .bg(if red { Tint::new(0xE5484D, 1.0).hsla() } else { Tint::new(module.0, f32::from(module.1) / 255.0).hsla() })
-            .text_color(if red { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
-            .text_size(px(18.))
-            .font_family(crate::icons::windows_theme_font_family())
             .cursor_pointer()
-            .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+            .hover(move |s| s.bg(look::hover_fill(dark).hsla()).rounded(px(btn / 2.0)))
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip).to_string()).build(w, cx))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, _| this.bounce = (id, this.bounce.1.wrapping_add(1))))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if this.editing {
                     return;
@@ -903,7 +958,7 @@ impl Panel {
                     run_power(p);
                 }
             }))
-            .child(if glyph.is_empty() { Icon::new(L::LogOut).size(px(18.)).into_any_element() } else { glyph.into_any_element() })
+            .child(inner)
             .into_any_element()
     }
 
@@ -931,6 +986,8 @@ impl Panel {
                 .into_any_element();
         }
         row.justify_between()
+            .px(px(v6::POWER_PAD_X))
+            .pt(px(v6::POWER_PAD_TOP))
             .child(self.power_button("cc-lock", "\u{E72E}", crate::t!("Kilitle"), Pw::Lock, cx))
             .child(self.power_button("cc-signout", "", crate::t!("Oturumu kapat"), Pw::SignOut, cx))
             .child(self.power_button("cc-sleep", "\u{E708}", crate::t!("Uyku"), Pw::Sleep, cx))
@@ -984,12 +1041,21 @@ impl Panel {
         col.into_any_element()
     }
 
-    /// The top row of the resting panel: the connectivity card (four round buttons) and the Now Playing card, two squares.
+    /// The top row of the resting panel: the connectivity card (four round buttons) and the Now Playing card (mockup `.m.hp`).
     fn top_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let tk = self.tk;
-        let side = lay::cell(tk.gap);
+        let side = (lay::INNER_W - tk.gap) / 2.0;
         let module = if self.dark { tk.module_dark } else { tk.module_light };
-        let mut col = div().w(px(side)).h(px(side)).flex_none().flex().flex_col().justify_between().p(px(10.)).rounded(px(tk.radius_module)).bg(Tint::new(module.0, f32::from(module.1) / 255.0).hsla());
+        let mut col = div()
+            .w(px(side))
+            .h(px(v6::TOP_H))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .p(px(v6::MEDIA_PAD))
+            .rounded(px(tk.radius_module))
+            .bg(Tint::new(module.0, f32::from(module.1) / 255.0).hsla());
         let list: Vec<Tile> = self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().take(4).collect();
         for (r, pair) in list.chunks(2).enumerate() {
             let mut line = div().flex().flex_row().justify_between();
@@ -1007,29 +1073,60 @@ impl Panel {
         let known = !t.is_switch() || self.states.contains_key(t.id);
         let missing = t.is_switch() && matches!(self.states.get(t.id), Some(None));
         let on_c = match t.id {
-            "dnd" => 0x5E5CE6,
-            "location" => 0x8E8E93,
+            "dnd" => v6::PURPLE,
             _ => self.accent,
         };
+        let a = |c: (u32, u8)| (c.0, f32::from(c.1) / 255.0);
+        // off: a glass circle, except Location (a plain grey one with the paper plane)
+        let off_c = if t.id == "location" { (v6::GREY, 1.0) } else { a(v6::OFF_FILL) };
+        let (from, to) = if on { (off_c, (on_c, 1.0)) } else { ((on_c, 1.0), off_c) };
         let id: &'static str = t.id;
         let tip = t.title;
+        let pressed = self.bounce.0 == id;
+        let key = if pressed { 1000 + self.bounce.1 * 2 + usize::from(on) } else { usize::from(on) };
+        let fg = if on || t.id == "location" { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() };
+        let btn = v6::ROUND_BTN;
+        let circle = move |size: f32, bg: Hsla| {
+            div()
+                .w(px(size))
+                .h(px(size))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(size / 2.0))
+                .bg(bg)
+                .text_color(fg)
+                .text_size(px(v6::ROUND_ICON))
+                .font_family(crate::icons::windows_theme_font_family())
+                .child(t.glyph)
+        };
+        let inner = if crate::settings::animations() {
+            circle(btn, Tint::new(to.0, to.1).hsla())
+                .with_animation(("cc-rt", key), Animation::new(Duration::from_millis(if pressed { v6::PRESS_MS } else { v6::FADE_MS })).with_easing(ease_out_quint()), move |_, t| {
+                    let size = if pressed { btn * (v6::PRESS_SCALE + (1.0 - v6::PRESS_SCALE) * t) } else { btn };
+                    circle(size, lerp_tint(from, to, t))
+                })
+                .into_any_element()
+        } else {
+            circle(btn, Tint::new(to.0, to.1).hsla()).into_any_element()
+        };
         div()
             .id(("cc-round", i))
-            .w(px(46.))
-            .h(px(46.))
+            .w(px(btn))
+            .h(px(btn))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(23.))
-            .bg(if on { Tint::new(on_c, 1.0).hsla() } else { Tint::new(0xFFFFFF, 0.14).hsla() })
-            .text_color(if on { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
-            .text_size(px(20.))
-            .font_family(crate::icons::windows_theme_font_family())
             .when(!known || missing, |d| d.opacity(0.5))
             .cursor_pointer()
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip).to_string()).build(w, cx))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| { this.start_hold(Some(id), cx); cx.stop_propagation(); }))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.bounce = (id, this.bounce.1.wrapping_add(1));
+                this.start_hold(Some(id), cx);
+                cx.stop_propagation();
+            }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if std::mem::take(&mut this.fired) || this.editing {
@@ -1037,7 +1134,7 @@ impl Panel {
                 }
                 this.press(t, cx);
             }))
-            .child(t.glyph)
+            .child(inner)
             .into_any_element()
     }
 
@@ -1073,25 +1170,32 @@ impl Panel {
         div()
             .id("cc-now")
             .w(px(side))
-            .h(px(side))
+            .h(px(v6::TOP_H))
             .flex_none()
             .flex()
             .flex_col()
             .justify_between()
-            .p(px(10.))
+            .relative()
+            .overflow_hidden()
+            .p(px(v6::MEDIA_PAD))
             .rounded(px(tk.radius_module))
-            .bg(Tint::new(0x7B4FD8, 1.0).hsla())
+            .bg(Tint::new(v6::MEDIA_FILL.0, f32::from(v6::MEDIA_FILL.1) / 255.0).hsla())
             .text_color(white)
             .when(!active, |d| d.opacity(0.55))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| { this.start_hold(None, cx); cx.stop_propagation(); }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
+            .child(div().absolute().top_0().left_0().size_full().bg(linear_gradient(
+                135.,
+                linear_color_stop(Tint::new(v6::MEDIA_FROM.0, f32::from(v6::MEDIA_FROM.1) / 255.0).hsla(), 0.),
+                linear_color_stop(Tint::new(v6::MEDIA_TO.0, f32::from(v6::MEDIA_TO.1) / 255.0).hsla(), 1.),
+            )))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_size(px(tk.text_body)).font_weight(FontWeight::BOLD).truncate().child(title))
-                    .child(div().text_size(px(tk.text_small)).text_color(Tint::new(0xFFFFFF, 0.7).hsla()).truncate().child(artist)),
+                    .child(div().text_size(px(v6::MEDIA_TITLE)).font_weight(FontWeight::BOLD).truncate().child(title))
+                    .child(div().text_size(px(v6::MEDIA_ARTIST)).text_color(Tint::new(0xFFFFFF, 0.7).hsla()).truncate().child(artist)),
             )
             .child(
                 div()
@@ -1112,6 +1216,9 @@ impl Panel {
     fn sliders_slot(&self, ctx: &Ctx, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sl = self.sliders.clone()?;
         let tk = self.tk;
+        if sliders_h(tk) <= 0.0 {
+            return None;
+        }
         let module = if self.dark { tk.module_dark } else { tk.module_light };
         let missing = matches!(self.states.get("autobright"), Some(None));
         let on = self.states.get("autobright").copied().flatten() == Some(true);
@@ -1281,6 +1388,15 @@ impl Render for Panel {
                     .child(crate::t!("Düzenlemek için 1 sn basılı tut")),
             );
         }
-        root
+        let root = root.relative();
+        if crate::settings::animations() {
+            // entry: fade in and slide down from the top edge (a window has no scale; the slide carries the spring feel)
+            root.with_animation(("cc-in", self.session as usize), Animation::new(Duration::from_millis(v6::OPEN_MS)).with_easing(ease_out_quint()), |el, t| {
+                el.opacity(0.0 + t).top(px(-v6::OPEN_SLIDE * (1.0 - t)))
+            })
+            .into_any_element()
+        } else {
+            root.into_any_element()
+        }
     }
 }

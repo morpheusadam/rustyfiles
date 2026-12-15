@@ -104,15 +104,23 @@ impl CcWidget for Weather {
                 if let Some((hi, lo)) = hl {
                     line = if line.is_empty() { format!("H {hi}\u{b0} L {lo}\u{b0}") } else { format!("{line} \u{b7} H {hi}\u{b0} L {lo}\u{b0}") };
                 }
+                use crate::topbar::cc_theme::v6 as v;
+                let rgba_t = |c: (u32, u8)| -> Hsla { rgba((c.0 << 8) | u32::from(c.1)).into() };
+                let white: Hsla = rgba(0xFFFF_FFFF).into();
+                let soft: Hsla = rgba(0xFFFF_FFD9).into();
+                let grad = linear_gradient(135., linear_color_stop(rgba_t(v::WX_FROM), 0.), linear_color_stop(rgba_t(v::WX_TO), 1.));
                 look.module()
                     .relative()
-                    .p(px(10.))
+                    .bg(rgba_t(v::WX_FILL))
+                    .text_color(white)
+                    .p(px(v::CARD_PAD))
                     .justify_center()
                     .items_start()
-                    .child(div().h(px(24.)).flex().items_center().text_size(px(22.)).font_weight(FontWeight::BOLD).child(o.text()))
-                    .child(div().h(px(13.)).flex().items_center().whitespace_nowrap().child(look.small(line)))
-                    .child(div().h(px(13.)).flex().items_center().child(look.small(self.city.clone())))
-                    .child(div().absolute().top(px(10.)).right(px(10.)).child(Icon::new(picture(cond, o.is_day)).size(px(22.)).text_color(look.muted())))
+                    .child(div().absolute().top_0().left_0().size_full().bg(grad))
+                    .child(div().h(px(v::WX_TEMP + 4.0)).flex().items_center().text_size(px(v::WX_TEMP)).font_weight(FontWeight::MEDIUM).child(o.text()))
+                    .child(div().h(px(14.)).flex().items_center().whitespace_nowrap().text_size(px(v::WX_SMALL)).text_color(soft).child(line))
+                    .child(div().h(px(14.)).flex().items_center().text_size(px(v::WX_SMALL)).font_weight(FontWeight::SEMIBOLD).child(self.city.clone()))
+                    .child(div().absolute().top(px(v::CARD_PAD)).right(px(v::CARD_PAD)).child(Icon::new(picture(cond, o.is_day)).size(px(v::WX_ICON)).text_color(white)))
                     .into_any_element()
             }
             None => {

@@ -16,12 +16,12 @@ pub const LAYOUT_MARK: &str = "v:2";
 /// Tiles in a row.
 pub const TILE_COLS: usize = 4;
 /// Width of the content (inside the padding), logical px: the same in every theme, so the widgets' cells keep their size.
-pub const INNER_W: f32 = 266.0;
+pub const INNER_W: f32 = 344.0;
 /// Height of a Small widget; a Medium one is two of them and a gap, a Wide one (the feed) a little taller.
-pub const SMALL_H: f32 = 70.0;
-pub const WIDE_H: f32 = 92.0;
+pub const SMALL_H: f32 = 92.0;
+pub const WIDE_H: f32 = 110.0;
 /// Height of the power row and of the footer of the edit mode.
-pub const POWER_H: f32 = 48.0;
+pub const POWER_H: f32 = 52.0;
 pub const FOOTER_H: f32 = 36.0;
 pub const HINT_H: f32 = 30.0;
 
@@ -143,8 +143,8 @@ pub fn panel_size(p: Plan, sizes: &[Size]) -> (f32, f32) {
             h += rows as f32 * tile_h + (rows as f32 - 1.0) * p.gap + p.gap;
         }
     } else {
-        // the top row: the connectivity card and the media card, two squares
-        h += cell(p.gap) + p.gap;
+        // the top row: the connectivity card and the media card (mockup .m.hp)
+        h += super::cc_theme::v6::TOP_H + p.gap;
     }
     if p.sliders > 0.0 {
         h += p.sliders + p.gap;
@@ -159,7 +159,8 @@ pub fn panel_size(p: Plan, sizes: &[Size]) -> (f32, f32) {
     if p.hint && !p.editing {
         h += p.gap + HINT_H;
     }
-    (INNER_W + p.pad * 2.0, h + p.pad)
+    // +2: the 1px border of the root div is inside its box
+    (INNER_W + p.pad * 2.0, h + p.pad + 2.0)
 }
 
 #[cfg(test)]

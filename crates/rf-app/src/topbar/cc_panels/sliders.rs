@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use gpui_kit::assets::IconName as L;
@@ -15,7 +17,10 @@ use rf_win::sysstatus::audio;
 
 use super::common::{Pal, fraction_at, pal};
 use crate::t;
-use crate::topbar::cc_theme::{SliderShape, Tokens};
+use crate::topbar::cc_theme::{SliderShape, Tokens, v6};
+
+/// How many rows the last open showed (the panel sizes its window from it before the displays have answered again).
+static LAST_ROWS: AtomicUsize = AtomicUsize::new(2);
 
 /// Which slider a drag belongs to (its row number).
 #[derive(Clone)]
@@ -52,11 +57,26 @@ pub struct SlidersSection {
     /// Where each row's track was last painted (the mouse events do not carry the element's box).
     bounds: Vec<Rc<Cell<Bounds<Pixels>>>>,
     live: Option<Live>,
+    /// The exact value a wheel is moving (rows keep whole percents, the wheel keeps the fractions).
+    wheel_val: Option<(usize, f32)>,
+    /// Value bubble: row, whether it is fading out.
+    hud: Option<(usize, bool)>,
+    /// Counts wheel events; the settle task of an older event does nothing.
+    serial: u64,
+    /// Fill animation: row, from, to, serial.
+    anim: Option<(usize, f32, f32, u64)>,
+    last_vol_write: Option<Instant>,
+    vol_pending: bool,
 }
 
 impl SlidersSection {
+    /// The number of rows the section showed last (2 before the first answer).
+    pub fn rows_now() -> usize {
+        LAST_ROWS.load(Ordering::Relaxed)
+    }
+
     pub fn new(tokens: &'static Tokens, _cx: &mut Context<Self>) -> Self {
-        SlidersSection { tokens, dark: true, monitors: Vec::new(), volume: 0.0, muted: false, audio_ok: false, drag: None, bounds: Vec::new(), live: None }
+        SlidersSection { tokens, dark: true, monitors: Vec::new(), volume: 0.0, muted: false, audio_ok: false, drag: None, bounds: Vec::new(), live: None, wheel_val: None, hud: None, serial: 0, anim: None, last_vol_write: None, vol_pending: false }
     }
 
     /// The theme picker changed the theme.
@@ -100,6 +120,14 @@ impl SlidersSection {
             live.brightness.commit();
         }
         self.drag = None;
+        self.wheel_val = None;
+        self.hud = None;
+        self.anim = None;
+        self.serial += 1;
+        if self.vol_pending {
+            self.vol_pending = false;
+            audio::set_volume(self.volume);
+        }
         cx.notify();
     }
 
@@ -122,10 +150,13 @@ impl SlidersSection {
             }
         }
         self.bounds.resize_with(self.monitors.len() + 1, Default::default);
+        LAST_ROWS.store(self.monitors.len() + usize::from(self.audio_ok), Ordering::Relaxed);
         cx.notify();
     }
 
     fn drag_to(&mut self, row: usize, f: f32, cx: &mut Context<Self>) {
+        self.wheel_val = None;
+        self.anim = None;
         if row < self.monitors.len() {
             let pct = (f * 100.0).round() as u8;
             self.monitors[row].value = pct;
@@ -137,6 +168,90 @@ impl SlidersSection {
             audio::set_volume(f);
         }
         cx.notify();
+    }
+
+    /// One wheel event over a row: moves the exact value, shows the bubble, writes at most every `WRITE_GAP_MS` and settles once the wheel rests.
+    fn wheel(&mut self, row: usize, dy: f32, fine: bool, cx: &mut Context<Self>) {
+        let now = if row < self.monitors.len() { f32::from(self.monitors[row].value) / 100.0 } else { self.volume };
+        let cur = match self.wheel_val {
+            Some((r, v)) if r == row => v,
+            _ => now,
+        };
+        let step = if fine { v6::WHEEL_STEP_FINE } else { v6::WHEEL_STEP };
+        let next = (cur + dy.clamp(-4.0, 4.0) * step).clamp(0.0, 1.0);
+        self.wheel_val = Some((row, next));
+        self.serial += 1;
+        let serial = self.serial;
+        self.anim = Some((row, now, next, serial));
+        self.hud = Some((row, false));
+        if row < self.monitors.len() {
+            let pct = (next * 100.0).round() as u8;
+            self.monitors[row].value = pct;
+            if let Some(live) = &self.live {
+                live.brightness.set(self.monitors[row].id, pct);
+            }
+        } else {
+            self.volume = next;
+            let due = self.last_vol_write.map_or(true, |t| t.elapsed() >= Duration::from_millis(v6::WRITE_GAP_MS));
+            if due {
+                self.last_vol_write = Some(Instant::now());
+                self.vol_pending = false;
+                audio::set_volume(next);
+            } else {
+                self.vol_pending = true;
+            }
+        }
+        cx.notify();
+        // one short task per event: the newest one writes the final value, then fades the bubble; no standing timer
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(v6::WRITE_GAP_MS)).await;
+            let alive = this
+                .update(cx, |me, cx| {
+                    if me.serial != serial {
+                        return false;
+                    }
+                    if let Some(live) = &me.live {
+                        live.brightness.commit();
+                    }
+                    if me.vol_pending {
+                        me.vol_pending = false;
+                        me.last_vol_write = Some(Instant::now());
+                        audio::set_volume(me.volume);
+                    }
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !alive {
+                return;
+            }
+            cx.background_executor().timer(Duration::from_millis(v6::HUD_MS - v6::HUD_FADE_MS - v6::WRITE_GAP_MS)).await;
+            let alive = this
+                .update(cx, |me, cx| {
+                    if me.serial != serial {
+                        return false;
+                    }
+                    if let Some(h) = &mut me.hud {
+                        h.1 = true;
+                    }
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !alive {
+                return;
+            }
+            cx.background_executor().timer(Duration::from_millis(v6::HUD_FADE_MS)).await;
+            let _ = this.update(cx, |me, cx| {
+                if me.serial == serial {
+                    me.hud = None;
+                    me.wheel_val = None;
+                    me.anim = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn drag_ended(&mut self, cx: &mut Context<Self>) {
@@ -181,7 +296,9 @@ impl SlidersSection {
                 .child(div().absolute().bottom(px(12.)).left_0().w_full().flex().justify_center().child(Icon::new(icon).size(px(22.)).text_color(if frac > 0.12 { rgba(0x1114_18FF).into() } else { icon_color }))),
             SliderShape::WideBar => {
                 // The fill is its own rounded pill (a clip would cut a rectangle), never narrower than the bar is high so its ends stay round.
-                let on_fill: Hsla = if self.dark { rgba(0x1114_18FF).into() } else { rgba(0xFFFF_FFFF).into() };
+                let argb = |c: (u32, u8)| -> Hsla { rgba((c.0 << 8) | u32::from(c.1)).into() };
+                let (rest, fill_c, on_fill): (Hsla, Hsla, Hsla) = if self.dark { (argb(v6::SLIDER_REST), argb(v6::SLIDER_FILL), rgba((v6::SLIDER_ON_FILL << 8) | 0xFF).into()) } else { (p.module, p.accent, rgba(0xFFFF_FFFF).into()) };
+                let text_c: Hsla = if self.dark { rgba(0xFFFF_FFFF).into() } else { p.text };
                 // The label and the percentage are drawn twice: once in the normal colour over the whole bar, once in the on-fill colour
                 // inside a clip as wide as the fill. Where the fill passes under the text the clipped copy shows, so it stays readable.
                 let bw = if bar_w > 1.0 { bar_w } else { super::super::cc_layout::INNER_W };
@@ -190,18 +307,56 @@ impl SlidersSection {
                     div()
                         .absolute()
                         .top_0()
-                        .left(px(11.))
+                        .left(px(v6::SLIDER_PAD))
                         .h_full()
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(7.))
-                        .text_size(px(t.text_small + 1.0))
+                        .gap(px(8.))
+                        .text_size(px(v6::SLIDER_TEXT))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(c)
-                        .child(Icon::new(icon).size(px(15.)).text_color(c))
+                        .child(Icon::new(icon).size(px(16.)).text_color(c))
                         .child(div().whitespace_nowrap().child(label_w.clone()))
                 };
-                let pct_el = move |c: Hsla| div().absolute().top_0().right(px(12.)).h_full().flex().items_center().text_size(px(t.text_small)).font_weight(FontWeight::BOLD).text_color(c).child(format!("{pct}%"));
+                let pct_el = move |c: Hsla| div().absolute().top_0().right(px(v6::SLIDER_PAD)).h_full().flex().items_center().text_size(px(v6::SLIDER_TEXT)).font_weight(FontWeight::BOLD).text_color(c).child(format!("{pct}%"));
+                let min_w = px(BAR_H);
+                // the fill eases from the old fraction to the new one while a wheel is moving it
+                let eased = self.anim.filter(|a| a.0 == row && crate::settings::animations());
+                let fill_el = div().absolute().top_0().left_0().h_full().min_w(min_w).rounded_full().bg(fill_c);
+                let clip_el = div().absolute().top_0().left_0().h_full().min_w(min_w).overflow_hidden().child(div().absolute().top_0().left_0().h_full().w(px(bw)).child(text_row(on_fill)).child(pct_el(on_fill)));
+                let (fill_el, clip_el) = match eased {
+                    Some((_, from, to, ser)) => {
+                        let anim = || Animation::new(Duration::from_millis(v6::SLIDER_EASE_MS)).with_easing(ease_out_quint());
+                        (
+                            fill_el.w(relative(to)).with_animation(("ccp-fill", row * 4096 + (ser % 4096) as usize), anim(), move |el, t| el.w(relative(from + (to - from) * t))).into_any_element(),
+                            clip_el.w(relative(to)).with_animation(("ccp-clip", row * 4096 + (ser % 4096) as usize), anim(), move |el, t| el.w(relative(from + (to - from) * t))).into_any_element(),
+                        )
+                    }
+                    None => (fill_el.w(relative(frac)).into_any_element(), clip_el.w(relative(frac)).into_any_element()),
+                };
+                // iOS-style value bubble: the live number, glass, fading out after the last notch
+                let hud = self.hud.filter(|h| h.0 == row).map(|(_, fading)| {
+                    let bubble = div()
+                        .px(px(14.))
+                        .h(px(30.))
+                        .flex()
+                        .items_center()
+                        .rounded_full()
+                        .bg(rgba(0x1B1B_24E6))
+                        .border_1()
+                        .border_color(rgba(0xFFFF_FF38))
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0xFFFF_FFFF))
+                        .child(format!("{pct}%"));
+                    let wrap = div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(bubble);
+                    if fading && crate::settings::animations() {
+                        wrap.with_animation(("ccp-hud", row), Animation::new(Duration::from_millis(v6::HUD_FADE_MS)), |el, t| el.opacity(1.0 - t)).into_any_element()
+                    } else {
+                        wrap.into_any_element()
+                    }
+                });
                 div()
                     .id(("ccp-slider", row))
                     .relative()
@@ -209,21 +364,12 @@ impl SlidersSection {
                     .h(px(BAR_H))
                     .flex_none()
                     .rounded_full()
-                    .bg(p.module)
-                    .child(div().absolute().top_0().left_0().h_full().w(relative(frac)).min_w(px(BAR_H)).rounded_full().bg(fill))
-                    .child(text_row(p.text))
-                    .child(pct_el(p.text))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .h_full()
-                            .w(relative(frac))
-                            .min_w(px(BAR_H))
-                            .overflow_hidden()
-                            .child(div().absolute().top_0().left_0().h_full().w(px(bw)).child(text_row(on_fill)).child(pct_el(on_fill))),
-                    )
+                    .bg(rest)
+                    .child(fill_el)
+                    .child(text_row(text_c))
+                    .child(pct_el(text_c))
+                    .child(clip_el)
+                    .children(hud)
             }
             SliderShape::Hairline => div()
                 .id(("ccp-slider", row))
@@ -262,9 +408,7 @@ impl SlidersSection {
                     ScrollDelta::Pixels(p) => f32::from(p.y) / 16.0,
                 };
                 if dy != 0.0 {
-                    let now = if row < this.monitors.len() { f32::from(this.monitors[row].value) / 100.0 } else { this.volume };
-                    this.drag_to(row, (now + dy.signum() * 0.02).clamp(0.0, 1.0), cx);
-                    this.drag_ended(cx);
+                    this.wheel(row, dy, e.modifiers.shift, cx);
                     cx.stop_propagation();
                 }
             }));
@@ -289,7 +433,7 @@ impl SlidersSection {
 }
 
 /// Height of one wide slider bar.
-pub const BAR_H: f32 = 33.0;
+pub const BAR_H: f32 = v6::SLIDER_H;
 
 impl Render for SlidersSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
