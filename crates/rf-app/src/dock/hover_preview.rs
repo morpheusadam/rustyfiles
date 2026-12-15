@@ -40,6 +40,8 @@ use rf_win::dock::panel as geo;
 use rf_win::dock::preview::{self, Input, Layout, Machine, Output};
 use rf_win::dock::winops::{self, WinRef};
 use rf_win::dock::DockApp;
+use rf_win::dock_media::{self, Cmd, Target, Track};
+use rf_win::sysstatus::media::Artwork;
 use rf_win::switcher::thumbs::{Dwm, Picture, ThumbSet, probe_size};
 
 use super::backdrop::IslandGlass;
@@ -95,6 +97,10 @@ struct PreviewHost {
     basis: Option<(f32, Rect, i32)>,
     /// Each app's windows in the order they were first seen (`preview::keep_order`): the cards keep their places.
     orders: std::collections::HashMap<String, Vec<isize>>,
+    /// Which program the icon under the pointer stands for, for the media card (`None`: the card is off, or no icon yet).
+    media: Option<Target>,
+    /// What the media card of the open window was built from (`None`: it has no card).
+    media_shown: Option<Track>,
 }
 
 impl Global for PreviewHost {}
@@ -114,6 +120,8 @@ fn host_g(cx: &mut App) -> &mut PreviewHost {
             generation: 0,
             basis: None,
             orders: std::collections::HashMap::new(),
+            media: None,
+            media_shown: None,
         });
     }
     cx.global_mut::<PreviewHost>()
@@ -123,11 +131,26 @@ fn enabled(cx: &App) -> bool {
     cx.try_global::<Settings>().is_none_or(|s| s.dock_hover_previews)
 }
 
+/// Whether the preview of an app that plays media shows the track and its buttons.
+fn media_enabled(cx: &App) -> bool {
+    cx.try_global::<Settings>().is_none_or(|s| s.dock_media_controls)
+}
+
+/// What the app under the pointer plays now (and keeps the reading going), when the card is on and it plays anything.
+fn media_track(cx: &App) -> Option<Track> {
+    if !media_enabled(cx) {
+        return None;
+    }
+    let target = cx.try_global::<PreviewHost>()?.media.clone()?;
+    dock_media::watch(&target)
+}
+
 /// The pointer is on the icon of a running app (`Some`), or on nothing a preview belongs to (`None`).
 pub fn icon_hover(info: Option<IconInfo>, cx: &mut App) {
     if !enabled(cx) {
         return;
     }
+    let media_on = media_enabled(cx);
     let input = match info {
         Some(i) => {
             let key = i.app.key.clone();
@@ -139,6 +162,19 @@ pub fn icon_hover(info: Option<IconInfo>, cx: &mut App) {
             refs.sort_by_key(|r| order.iter().position(|h| *h == r.hwnd).unwrap_or(usize::MAX));
             if refs.is_empty() {
                 host.orders.remove(&key);
+            }
+            // the media card: the icon's program is looked for among the system's media sessions from now (the preview opens in about
+            // 400 ms, by when the first reading is in)
+            if media_on && !refs.is_empty() {
+                if host.media.as_ref().is_none_or(|t| t.key != key.to_ascii_lowercase()) {
+                    let pids: Vec<u32> = refs.iter().map(|r| r.pid).collect();
+                    host.media = Some(Target::new(&key, &pids));
+                }
+                if let Some(t) = host.media.as_ref() {
+                    dock_media::watch(t);
+                }
+            } else {
+                host.media = None;
             }
             host.refs = refs;
             host.info = Some(i);
@@ -330,14 +366,24 @@ fn show_now(key: String, started: Instant, cx: &mut App) {
     let unknown = sources.iter().take(cards.len()).filter(|s| s.is_none()).count();
     let probe_took = probe_started.elapsed();
     // Never taller than the room above the dock: a layout that would not fit has its boxes capped (the rows are not cut off).
-    let layout = preview::layout_in(&sources, work.width() as f32 / scale, if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, host::size_on(host::active(cx), cx), work) });
-    let size = layout.size();
+    // The media card (when the app plays something) goes under the cards and takes its height from the room they may have.
+    let media = media_track(cx);
+    let media_h = if media.is_some() { MEDIA_H } else { 0.0 };
+    let room_h = if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, host::size_on(host::active(cx), cx), work) };
+    let layout = preview::layout_in(&sources, work.width() as f32 / scale, (room_h - media_h).max(120.0));
+    let (card_w, cards_h) = layout.size();
+    let size = (card_w, cards_h + media_h);
     let rect = if host::vertical(cx) { preview::beside_icon(info.anchor_x.round() as i32, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { preview::above_icon(info.anchor_x.round() as i32, glass.top, size, scale, host::size_on(host::active(cx), cx), work) };
     let dark = info.glass.borrow().dark();
     let (count, hidden, anchor) = (cards.len(), grid.hidden, info.anchor_x.round() as i32);
-    let _ = handle.update(cx, |v, _, cx| v.set_cards(cards, layout, info.icon.clone(), info.icon_small.clone(), scale, cx));
+    let shown_media = media.clone();
+    let _ = handle.update(cx, |v, _, cx| {
+        v.set_cards(cards, layout, info.icon.clone(), info.icon_small.clone(), scale, cx);
+        v.set_media(media, cards_h, cx);
+    });
     let generation = {
         let host = host_g(cx);
+        host.media_shown = shown_media;
         host.generation += 1;
         host.shown = true;
         host.basis = Some((scale, work, glass.top));
@@ -377,6 +423,9 @@ fn hide_begin(cx: &mut App) -> Option<(WindowHandle<PreviewView>, isize)> {
     h.shown = false;
     h.generation += 1;
     h.looker = None;
+    h.media_shown = None;
+    // (the reading of the media sessions stops with the preview)
+    dock_media::stop();
     Some((handle, hwnd))
 }
 
@@ -423,6 +472,23 @@ fn look_once(generation: u64, cx: &mut App) -> bool {
         if cx.try_global::<PreviewHost>().is_none_or(|h| h.generation != generation || h.machine.shown().is_none()) {
             return false;
         }
+    }
+    // The media card: asking keeps the reading going. A program that began or stopped playing changes the window's height (the preview
+    // is made again, as for a closed window); a new title, a pause or a new picture only changes what the card says.
+    let want = media_track(cx);
+    let built = cx.try_global::<PreviewHost>().and_then(|h| h.media_shown.clone());
+    if want.is_some() != built.is_some() {
+        show_now(key, Instant::now(), cx);
+        return false;
+    }
+    if let (Some(w), Some(b)) = (&want, &built)
+        && !w.same_as(b)
+    {
+        let handle = cx.try_global::<PreviewHost>().and_then(|h| h.made.as_ref().map(|m| m.handle));
+        if let Some(handle) = handle {
+            let _ = handle.update(cx, |v, _, cx| v.update_media(w.clone(), cx));
+        }
+        host_g(cx).media_shown = want.clone();
     }
     // the windows that are gone: the list shrinks and the preview is made again from it
     let host = host_g(cx);
@@ -496,6 +562,11 @@ pub struct PreviewView {
     thumbs: Option<ThumbSet<Dwm>>,
     pictures: Vec<Picture>,
     hover: Option<usize>,
+    /// The media card under the cards (see `dock_media`), and where it starts (logical px from the window's top).
+    media: Option<Track>,
+    media_top: f32,
+    /// The card's cover as the toolkit draws it, with the decoded picture it was made from.
+    media_art: Option<(Arc<Artwork>, Arc<RenderImage>)>,
 }
 
 impl PreviewView {
@@ -514,7 +585,36 @@ impl PreviewView {
             thumbs: None,
             pictures: Vec::new(),
             hover: None,
+            media: None,
+            media_top: 0.0,
+            media_art: None,
         }
+    }
+
+    /// The media card for the cards just set (`None`: no card); `top` is where the cards end.
+    fn set_media(&mut self, track: Option<Track>, top: f32, cx: &mut Context<Self>) {
+        self.media_top = top;
+        match track {
+            Some(t) => self.update_media(t, cx),
+            None => {
+                self.media = None;
+                self.media_art = None;
+                cx.notify();
+            }
+        }
+    }
+
+    /// The card says something else now (another track, play or pause, another picture).
+    fn update_media(&mut self, track: Track, cx: &mut Context<Self>) {
+        match &track.art {
+            Some(a) if self.media_art.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, a)) => {
+                self.media_art = super::control_centre::art_image(a).map(|img| (a.clone(), img));
+            }
+            None => self.media_art = None,
+            _ => {}
+        }
+        self.media = Some(track);
+        cx.notify();
     }
 
     /// New cards: whatever pictures the last ones had are let go first (DWM thumbnails are unregistered before the window moves or
@@ -582,6 +682,8 @@ impl PreviewView {
         self.shown = false;
         self.icon = None;
         self.icon_small = None;
+        self.media = None;
+        self.media_art = None;
         cx.notify();
     }
 
@@ -597,6 +699,10 @@ impl PreviewView {
         }
     }
 }
+
+/// The height the media card adds under the cards, logical px: the cover and the track (40), a gap (6), the buttons (28) and the
+/// window's edge (4).
+const MEDIA_H: f32 = 78.0;
 
 /// How wide the glass's bent rim band may be, CSS px. The window's own is a third of its short side (up to 44 px), which under 4 px of
 /// padding read as a thick border; this is the thin edge. Tune it here.
@@ -721,8 +827,86 @@ impl Render for PreviewView {
                     .child(row),
             );
         }
+        if let Some(t) = self.media.clone() {
+            let (w, _) = self.layout.size();
+            let button = |id: &'static str, icon: L, on: bool, cmd: Cmd, cx: &mut Context<Self>| {
+                let source = t.source.clone();
+                div()
+                    .id(id)
+                    .size(px(28.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .when(on, |d| {
+                        d.cursor_pointer()
+                            .hover(move |s| s.bg(card_hot))
+                            // on the press, and nothing else gets it: the preview stays up
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                dock_media::control(&source, cmd);
+                            }))
+                    })
+                    .child(Icon::new(icon).size(px(16.)).text_color(if on { text } else { with_alpha(secondary, 0.45) }))
+            };
+            let cover = div().size(px(40.)).flex_shrink_0().rounded(px(5.)).overflow_hidden().flex().items_center().justify_center();
+            let cover = match &self.media_art {
+                Some((_, img)) => cover.child(gpui_kit::img(img.clone()).size(px(40.))),
+                None => cover.bg(icon_tile).child(Icon::new(L::Music).size(px(20.)).text_color(secondary)),
+            };
+            let (title, artist): (SharedString, SharedString) =
+                if t.title.trim().is_empty() { (t.artist.clone().into(), SharedString::default()) } else { (t.title.clone().into(), t.artist.clone().into()) };
+            let (tip_prev, tip_play, tip_next) = (crate::t!("Önceki"), if t.playing { crate::t!("Duraklat") } else { crate::t!("Oynat") }, crate::t!("Sonraki"));
+            root = root.child(
+                div()
+                    .id("pv-media")
+                    .absolute()
+                    .left(px(preview::OUTER_PAD))
+                    .top(px(self.media_top))
+                    .w(px(w - 2.0 * preview::OUTER_PAD))
+                    .h(px(MEDIA_H - preview::OUTER_PAD))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .h(px(40.))
+                            .px(px(3.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(cover)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().truncate().child(title))
+                                    .child(div().truncate().text_size(px(11.)).text_color(secondary).child(artist)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(14.))
+                            .child(button("pv-media-prev", L::SkipBack, t.can_previous, Cmd::Previous, cx).tooltip(tip_tooltip(tip_prev)))
+                            .child(button("pv-media-play", if t.playing { L::Pause } else { L::Play }, t.can_toggle, Cmd::Toggle, cx).tooltip(tip_tooltip(tip_play)))
+                            .child(button("pv-media-next", L::SkipForward, t.can_next, Cmd::Next, cx).tooltip(tip_tooltip(tip_next))),
+                    ),
+            );
+        }
         root.into_any_element()
     }
+}
+
+/// A tooltip builder for a button of the media card.
+fn tip_tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text: SharedString = text.into();
+    move |w, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(w, cx)
 }
 
 #[cfg(test)]

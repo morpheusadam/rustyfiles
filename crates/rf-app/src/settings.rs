@@ -1757,6 +1757,9 @@ pub struct Settings {
     pub dock_magnify: DockMagnify,
     /// Resting the pointer on a running app's icon in the dock shows a preview of its windows (on; the dock itself is opt-in). Off: nothing.
     pub dock_hover_previews: bool,
+    /// The hover preview of an app that plays media (Spotify, a browser...) also shows the track and previous / play-pause / next buttons.
+    /// On by default (Hesam asked for it), unlike most new settings.
+    pub dock_media_controls: bool,
     /// HyperIsland (notes/design/2026-12-13-hyperisland.md): the middle island grows upwards for a moment when the volume, the
     /// brightness, a headset, the charger, the keyboard language or a drive changes. Off by default (a new setting), its own switch.
     pub dock_hyperisland: bool,
@@ -2349,6 +2352,7 @@ impl Default for Settings {
             dock_scroll_volume: true,
             dock_magnify: DockMagnify::Full,
             dock_hover_previews: true,
+            dock_media_controls: true,
             dock_hyperisland: false,
             dock_preview_middle_close: false,
             dock_app_menu: true,

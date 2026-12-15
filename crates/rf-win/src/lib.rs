@@ -39,6 +39,7 @@ pub mod elf;
 pub mod dnd;
 pub mod lockers;
 pub mod dock;
+pub mod dock_media;
 pub mod docs;
 pub mod drives;
 pub mod encoding;
