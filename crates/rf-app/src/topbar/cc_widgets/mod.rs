@@ -43,6 +43,8 @@ pub struct Ctx {
     /// Pixels the widget's cell is wide and high (its own size, not the grid's).
     pub width: f32,
     pub height: f32,
+    /// The look the user picked (iOS, Material, rice): radii, blur, borders, motion.
+    pub tokens: &'static super::cc_theme::Tokens,
 }
 
 pub trait CcWidget {
