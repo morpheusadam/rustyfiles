@@ -2443,6 +2443,12 @@ static SOLID_CLEARTYPE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 static EXPLORER_METRICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static COMPACT_MENUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static DOCK_ON_RIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TOPBAR_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The top bar add-on is on ([`Settings::topbar`]): Settings lists its page only then.
+pub fn topbar_on() -> bool {
+    TOPBAR_ON.load(Ordering::Relaxed)
+}
 
 /// The Dock stands on the screen's right edge: its islands are top, middle and bottom (the texts that name them follow).
 pub fn dock_on_right() -> bool {
@@ -2988,6 +2994,7 @@ impl Settings {
         TEXT_PERCENT.store(self.text_percent, Ordering::Relaxed);
         COMMAND_BAR_HEIGHT.store(self.command_bar_height, Ordering::Relaxed);
         DOCK_ON_RIGHT.store(self.dock_position == DockPosition::Right, Ordering::Relaxed);
+        TOPBAR_ON.store(self.topbar, Ordering::Relaxed);
         MAIN_ONLY.store(main_window_only(self.backdrop), Ordering::Relaxed);
         // (the Dock's performance mode: no motion in the Dock's process, whatever the app's own setting)
         let dock_still = self.dock_performance && crate::background::DOCK_PROCESS.load(Ordering::Relaxed);

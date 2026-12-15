@@ -50,6 +50,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Üst klasör", "Up one level"),
     ("Ana sayfa", "Home"),
     ("Ayarlar", "Settings"),
+    ("Yerleşik", "Built-in"),
     ("Geri dönüşüm kutusu", "Recycle Bin"),
     ("Adres çubuğuna git", "Focus address bar"),
     ("Ara", "Search"),
