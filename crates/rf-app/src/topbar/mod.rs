@@ -33,6 +33,20 @@ pub(crate) use template::Template;
 pub(crate) fn cc_theme_choices() -> Vec<(u8, String)> {
     cc_theme::choices()
 }
+/// The control centre's tiles for the Top bar page's editor: id, Turkish title, glyph.
+pub(crate) fn cc_tile_list() -> Vec<(&'static str, &'static str, &'static str)> {
+    cc_tiles::ALL.iter().map(|t| (t.id, t.title, t.glyph)).collect()
+}
+/// The control centre's widgets for that editor: id, Turkish title.
+pub(crate) fn cc_widget_list() -> Vec<(&'static str, &'static str)> {
+    cc_widgets::REGISTRY.iter().map(|w| (w.0, w.1)).collect()
+}
+pub(crate) fn cc_split(saved: &[String]) -> (Vec<String>, Vec<String>) {
+    cc_layout::split(saved)
+}
+pub(crate) fn cc_join(tiles: &[String], widgets: &[String]) -> Vec<String> {
+    cc_layout::join(tiles, widgets)
+}
 
 use std::cell::Cell;
 use std::rc::Rc;
