@@ -354,7 +354,7 @@ fn take_off(mgr: &GlobalSystemMediaTransportControlsSessionManager, sessions: Op
     }
 }
 
-fn manager() -> Option<GlobalSystemMediaTransportControlsSessionManager> {
+pub(crate) fn manager() -> Option<GlobalSystemMediaTransportControlsSessionManager> {
     GlobalSystemMediaTransportControlsSessionManager::RequestAsync().ok()?.join().ok()
 }
 
@@ -375,7 +375,7 @@ struct Reader {
     pick: Option<String>,
 }
 
-fn id_of(s: &GlobalSystemMediaTransportControlsSession) -> String {
+pub(crate) fn id_of(s: &GlobalSystemMediaTransportControlsSession) -> String {
     s.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default()
 }
 
@@ -512,7 +512,7 @@ impl Reader {
 }
 
 /// A picture's bytes from a WinRT stream reference (at most 8 MB).
-fn stream_bytes(r: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
+pub(crate) fn stream_bytes(r: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
     let stream = r.OpenReadAsync().ok()?.join().ok()?;
     let size = u32::try_from(stream.Size().ok()?).ok().filter(|&n| n > 0 && n <= 8 * 1024 * 1024)?;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
