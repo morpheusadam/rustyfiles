@@ -85,7 +85,7 @@ pub fn page(p: &Palette, _cx: &mut App) -> Vec<AnyElement> {
     if has_key {
         out.push(card(
             p,
-            L::Trash2,
+            L::Trash,
             t!("Anahtarı sil"),
             None,
             button("assistant-key-del", p, t!("Sil"), move |_, cx| {
