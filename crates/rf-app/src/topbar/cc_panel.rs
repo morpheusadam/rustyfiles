@@ -5,7 +5,7 @@
 //! What is in it comes from `cc_layout` (the saved list and the size arithmetic), `cc_tiles` (what each tile reads and does) and
 //! `cc_widgets::REGISTRY` (the widgets); how it looks comes from `cc_theme::Tokens`.
 //!
-//! Edit mode: hold a tile or the widgets for `cc_hold_ms` (1 s) and everything wobbles and gets a minus badge; drag to reorder, the
+//! Edit mode: hold a tile or the widgets for `cc_hold_ms` (0.6 s) and everything wobbles and gets a minus badge; drag to reorder, the
 //! Add sheet lists what is left. Wi-Fi and Bluetooth are the exception: a hold there (0.45 s) opens their detail view instead.
 
 use std::collections::HashMap;
@@ -283,7 +283,7 @@ impl Panel {
             confirm: None,
             phase: false,
             hold: 0,
-            hold_ms: 1000,
+            hold_ms: 600,
             fired: false,
             dirty: false,
             sliders: None,
@@ -304,7 +304,7 @@ impl Panel {
         self.right = right;
         self.top = top;
         self.hwnd = hwnd;
-        self.hold_ms = if s.cc_hold_ms == 0 { 1000 } else { u64::from(s.cc_hold_ms).clamp(300, 5000) };
+        self.hold_ms = if s.cc_hold_ms == 0 { 600 } else { u64::from(s.cc_hold_ms).clamp(300, 5000) };
         let (tiles, widgets) = lay::split(&s.cc_layout);
         self.tiles = tiles.into_iter().filter(|t| cc_tiles::get(t).is_some()).collect();
         self.widgets = widgets
@@ -492,7 +492,7 @@ impl Panel {
     fn start_hold(&mut self, target: Option<&'static str>, cx: &mut Context<Self>) {
         self.hold += 1;
         self.fired = false;
-        if self.editing {
+        if self.editing || self.adding || self.detail.is_some() {
             return;
         }
         let n = self.hold;
@@ -743,7 +743,7 @@ impl Panel {
             .cursor_pointer()
             .child(div().relative().child(icon).when(editing, |d| d.child(badge)))
             .child(div().w_full().text_center().truncate().text_size(px(tk.text_small)).text_color(Tint::new(muted, 1.0).hsla()).child(name))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| this.start_hold(Some(id), cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| { this.start_hold(Some(id), cx); cx.stop_propagation(); }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if std::mem::take(&mut this.fired) || this.editing {
@@ -1006,7 +1006,7 @@ impl Panel {
             .when(!known || missing, |d| d.opacity(0.5))
             .cursor_pointer()
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip).to_string()).build(w, cx))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| this.start_hold(Some(id), cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| { this.start_hold(Some(id), cx); cx.stop_propagation(); }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if std::mem::take(&mut this.fired) || this.editing {
@@ -1060,7 +1060,7 @@ impl Panel {
             .bg(Tint::new(0x7B4FD8, 1.0).hsla())
             .text_color(white)
             .when(!active, |d| d.opacity(0.55))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.start_hold(None, cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| { this.start_hold(None, cx); cx.stop_propagation(); }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
             .child(
                 div()
@@ -1138,6 +1138,8 @@ impl Render for Panel {
 
         let mut root = div()
             .id("cc-root")
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.start_hold(None, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1))
             .track_focus(&self.focus)
             .size_full()
             .p(px(tk.pad))
@@ -1213,7 +1215,7 @@ impl Render for Panel {
                     .flex_none()
                     .flex_col()
                     .gap(px(tk.gap))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.start_hold(None, cx)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| { this.start_hold(None, cx); cx.stop_propagation(); }))
                     .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.hold += 1));
                 for row in lay::pack(&sizes) {
                     let mut line = div().flex().flex_none().flex_row().gap(px(tk.gap));

@@ -1797,7 +1797,7 @@ pub struct Settings {
     pub cc_theme: u8,
     /// The Control Center's tiles and widgets in order, as `t:<tile>` and `w:<widget>` (`topbar/cc_layout.rs`). Empty: the default set.
     pub cc_layout: Vec<String>,
-    /// How long a press in the Control Center is held to enter its edit mode, in milliseconds (0: the default, 1000).
+    /// How long a press in the Control Center is held to enter its edit mode, in milliseconds (0: the default, 600).
     pub cc_hold_ms: u32,
     /// The "Hold to edit" hint of the Control Center has been shown once (it is not shown again).
     pub cc_hint_seen: bool,
@@ -2379,7 +2379,7 @@ impl Default for Settings {
             topbar_all_monitors: false,
             cc_theme: 0,
             cc_layout: Vec::new(),
-            cc_hold_ms: 1000,
+            cc_hold_ms: 600,
             cc_hint_seen: false,
             topbar_height: 0,
             topbar_font: 0,
