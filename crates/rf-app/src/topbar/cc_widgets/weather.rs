@@ -1,0 +1,136 @@
+//! Weather: the temperature and sky now, from Open-Meteo (no key). Fetched when the panel opens and kept 15 minutes; one short-lived
+//! thread does the fetch, nothing runs while the panel is closed.
+
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::*;
+use rf_win::weather::{self, Condition, Observation};
+
+use super::cfg::Cfg;
+use super::net::{self, Cached};
+use super::style::{refresh_theme, Look};
+use super::{CcWidget, Ctx, Size};
+
+#[derive(Default)]
+struct State {
+    obs: Option<Cached<Observation>>,
+    busy: bool,
+    failed: bool,
+}
+
+pub struct Weather {
+    state: Arc<Mutex<State>>,
+    city: String,
+}
+
+pub fn make() -> Box<dyn CcWidget> {
+    Box::new(Weather { state: Arc::new(Mutex::new(State::default())), city: String::new() })
+}
+
+/// The temperature out of an Open-Meteo answer, e.g. "12°".
+pub fn parse(json: &str) -> Option<Observation> {
+    weather::parse_current(json).ok()
+}
+
+fn sky(c: Condition) -> &'static str {
+    match c {
+        Condition::Clear | Condition::MainlyClear => crate::t!("Güneşli"),
+        Condition::PartlyCloudy | Condition::Overcast => crate::t!("Bulutlu"),
+        Condition::Fog => crate::t!("Sisli"),
+        Condition::Drizzle | Condition::Rain | Condition::FreezingRain | Condition::RainShowers => crate::t!("Yağmurlu"),
+        Condition::Snow | Condition::SnowGrains | Condition::SnowShowers => crate::t!("Karlı"),
+        Condition::Thunderstorm | Condition::ThunderstormHail => crate::t!("Fırtınalı"),
+        Condition::Unknown => "",
+    }
+}
+
+impl CcWidget for Weather {
+    fn id(&self) -> &'static str {
+        "weather"
+    }
+
+    fn title(&self) -> &'static str {
+        crate::t!("Hava durumu")
+    }
+
+    fn size(&self) -> Size {
+        Size::Small
+    }
+
+    fn render(&self, ctx: &Ctx) -> AnyElement {
+        let look = Look::new(ctx);
+        let (obs, busy, failed) = match self.state.lock() {
+            Ok(s) => (s.obs.as_ref().map(|c| c.value), s.busy, s.failed),
+            Err(_) => (None, false, true),
+        };
+        let m = look.module().items_center().justify_center();
+        match obs {
+            Some(o) => m
+                .child(look.small(self.city.clone()))
+                .child(look.big(o.text()))
+                .child(look.small(sky(weather::condition(o.code))))
+                .into_any_element(),
+            None => {
+                let msg = if busy {
+                    crate::t!("Yükleniyor…")
+                } else if failed {
+                    crate::t!("Alınamadı")
+                } else {
+                    ""
+                };
+                m.child(look.small(self.city.clone())).child(look.small(msg)).into_any_element()
+            }
+        }
+    }
+
+    fn on_open(&mut self) {
+        refresh_theme();
+        let cfg = Cfg::load();
+        self.city = cfg.city.clone();
+        {
+            let Ok(mut s) = self.state.lock() else { return };
+            if s.busy || net::fresh(&s.obs) {
+                return;
+            }
+            s.busy = true;
+            s.failed = false;
+        }
+        let state = Arc::clone(&self.state);
+        std::thread::spawn(move || {
+            let got = net::get(&weather::forecast_url(cfg.lat, cfg.lon)).ok().and_then(|j| parse(&j));
+            if let Ok(mut s) = state.lock() {
+                s.busy = false;
+                match got {
+                    Some(value) => s.obs = Some(Cached { at: std::time::Instant::now(), value }),
+                    None => s.failed = true,
+                }
+            }
+        });
+    }
+
+    fn on_close(&mut self) {
+        // the 15-minute cache is a few bytes; keep it so a quick re-open shows the value at once
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIXTURE: &str = r#"{"latitude":35.69,"longitude":51.39,"current":{"time":"2026-12-15T14:00","interval":900,"temperature_2m":8.4,"weather_code":3,"is_day":1}}"#;
+
+    #[test]
+    fn reads_the_current_weather() {
+        let o = parse(FIXTURE).unwrap();
+        assert_eq!(o.code, 3);
+        assert!(o.is_day);
+        assert!((o.temp_c - 8.4).abs() < 0.01);
+        assert_eq!(weather::condition(o.code), Condition::Overcast);
+    }
+
+    #[test]
+    fn a_broken_answer_gives_nothing() {
+        assert!(parse("{}").is_none());
+        assert!(parse("not json").is_none());
+    }
+}

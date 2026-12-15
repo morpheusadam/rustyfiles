@@ -9,6 +9,19 @@
 
 use gpui_kit::*;
 
+mod calendar;
+mod cfg;
+mod clipboard;
+mod clock;
+mod feed;
+mod mixer;
+mod net;
+mod notes;
+mod rings;
+mod style;
+mod timer;
+mod weather;
+
 /// How much of the panel's grid a widget takes. The panel is two columns wide; a row is one cell high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
@@ -63,4 +76,14 @@ pub trait CcWidget {
 
 /// Every widget the Add-widget sheet offers: id, title, size and a constructor. The widgets agent appends here.
 pub type Make = fn() -> Box<dyn CcWidget>;
-pub const REGISTRY: &[(&str, &str, Size, Make)] = &[];
+pub const REGISTRY: &[(&str, &str, Size, Make)] = &[
+    ("clock", "Saat", Size::Wide, clock::make),
+    ("calendar", "Takvim", Size::Medium, calendar::make),
+    ("weather", "Hava durumu", Size::Small, weather::make),
+    ("feed", "Haberler", Size::Medium, feed::make),
+    ("rings", "Sistem", Size::Small, rings::make),
+    ("notes", "Not", Size::Small, notes::make),
+    ("clipboard", "Pano", Size::Medium, clipboard::make),
+    ("timer", "Zamanlayıcı", Size::Small, timer::make),
+    ("mixer", "Ses karıştırıcı", Size::Medium, mixer::make),
+];

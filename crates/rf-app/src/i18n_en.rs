@@ -3394,5 +3394,22 @@ pub const EN: &[(&str, &str)] = &[
     // Add-on cards: a check and a settings button of their own
     ("Güncel", "Up to date"),
     ("HyperTask ayarları", "HyperTask settings"),
+    // Control Center widgets
+    ("Saat", "Clock"),
+    ("Takvim", "Calendar"),
+    ("Hava durumu", "Weather"),
+    ("Güneşli", "Clear"),
+    ("Bulutlu", "Cloudy"),
+    ("Fırtınalı", "Stormy"),
+    ("Alınamadı", "Could not load"),
+    ("Haberler", "News"),
+    ("Bellek", "Memory"),
+    ("Not", "Note"),
+    ("Yazmak için dokun", "Tap to write"),
+    ("Pano", "Clipboard"),
+    ("Henüz bir şey kopyalanmadı", "Nothing copied yet"),
+    ("Zamanlayıcı", "Timer"),
+    ("Ses karıştırıcı", "Volume mixer"),
+    ("Ses çalan uygulama yok", "No app is playing sound"),
 ];
 
