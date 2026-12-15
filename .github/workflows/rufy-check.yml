@@ -1,6 +1,8 @@
 # RUFY: fast compile check (no release build) for agent work branches.
 name: RUFY check
 on:
+  push:
+    branches: ['rufy-*']
   workflow_dispatch:
 concurrency:
   group: rufy-check-${{ github.ref }}
