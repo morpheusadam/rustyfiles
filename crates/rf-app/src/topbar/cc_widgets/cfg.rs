@@ -21,7 +21,7 @@ impl Default for Cfg {
             lat: 35.6892,
             lon: 51.3890,
             city: "Tehran".into(),
-            feeds: vec!["https://feeds.bbci.co.uk/news/world/rss.xml".into(), "https://www.theverge.com/rss/index.xml".into()],
+            feeds: vec!["https://feeds.bbci.co.uk/news/rss.xml".into(), "https://www.theverge.com/rss/index.xml".into()],
         }
     }
 }

@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use gpui_kit::component::Icon;
 use gpui_kit::*;
 use rf_win::weather::{self, Condition, Observation};
 
@@ -14,6 +15,8 @@ use super::{CcWidget, Ctx, Size};
 #[derive(Default)]
 struct State {
     obs: Option<Cached<Observation>>,
+    /// Today's high and low, whole degrees.
+    hl: Option<(i32, i32)>,
     busy: bool,
     failed: bool,
 }
@@ -30,6 +33,29 @@ pub fn make() -> Box<dyn CcWidget> {
 /// The temperature out of an Open-Meteo answer, e.g. "12°".
 pub fn parse(json: &str) -> Option<Observation> {
     weather::parse_current(json).ok()
+}
+
+/// Today's high and low out of the `daily` part of an Open-Meteo answer.
+pub fn parse_hl(json: &str) -> Option<(i32, i32)> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let d = v.get("daily")?;
+    let hi = d.get("temperature_2m_max")?.as_array()?.first()?.as_f64()?;
+    let lo = d.get("temperature_2m_min")?.as_array()?.first()?.as_f64()?;
+    Some((hi.round() as i32, lo.round() as i32))
+}
+
+fn picture(c: Condition, is_day: bool) -> gpui_kit::assets::IconName {
+    use gpui_kit::assets::IconName as L;
+    match c {
+        Condition::Clear | Condition::MainlyClear => if is_day { L::Sun } else { L::Moon },
+        Condition::PartlyCloudy => if is_day { L::CloudSun } else { L::CloudMoon },
+        Condition::Overcast | Condition::Unknown => L::Cloud,
+        Condition::Fog => L::CloudFog,
+        Condition::Drizzle => L::CloudDrizzle,
+        Condition::Rain | Condition::FreezingRain | Condition::RainShowers => L::CloudRain,
+        Condition::Snow | Condition::SnowGrains | Condition::SnowShowers => L::CloudSnow,
+        Condition::Thunderstorm | Condition::ThunderstormHail => L::CloudLightning,
+    }
 }
 
 fn sky(c: Condition) -> &'static str {
@@ -59,17 +85,29 @@ impl CcWidget for Weather {
 
     fn render(&self, ctx: &Ctx) -> AnyElement {
         let look = Look::new(ctx);
-        let (obs, busy, failed) = match self.state.lock() {
-            Ok(s) => (s.obs.as_ref().map(|c| c.value), s.busy, s.failed),
-            Err(_) => (None, false, true),
+        let (obs, hl, busy, failed) = match self.state.lock() {
+            Ok(s) => (s.obs.as_ref().map(|c| c.value), s.hl, s.busy, s.failed),
+            Err(_) => (None, None, false, true),
         };
         let m = look.module().items_center().justify_center();
         match obs {
-            Some(o) => m
-                .child(look.small(self.city.clone()))
-                .child(look.big(o.text()))
-                .child(look.small(sky(weather::condition(o.code))))
-                .into_any_element(),
+            Some(o) => {
+                let cond = weather::condition(o.code);
+                let mut line = sky(cond).to_string();
+                if let Some((hi, lo)) = hl {
+                    line = if line.is_empty() { format!("H {hi}\u{b0} L {lo}\u{b0}") } else { format!("{line} \u{b7} H {hi}\u{b0} L {lo}\u{b0}") };
+                }
+                look.module()
+                    .relative()
+                    .p(px(10.))
+                    .justify_center()
+                    .items_start()
+                    .child(div().h(px(24.)).flex().items_center().text_size(px(22.)).font_weight(FontWeight::BOLD).child(o.text()))
+                    .child(div().h(px(13.)).flex().items_center().whitespace_nowrap().child(look.small(line)))
+                    .child(div().h(px(13.)).flex().items_center().child(look.small(self.city.clone())))
+                    .child(div().absolute().top(px(10.)).right(px(10.)).child(Icon::new(picture(cond, o.is_day)).size(px(22.)).text_color(look.muted())))
+                    .into_any_element()
+            }
             None => {
                 let msg = if busy {
                     crate::t!("Yükleniyor…")
@@ -96,11 +134,17 @@ impl CcWidget for Weather {
         }
         let state = Arc::clone(&self.state);
         std::thread::spawn(move || {
-            let got = net::get(&weather::forecast_url(cfg.lat, cfg.lon)).ok().and_then(|j| parse(&j));
+            let url = format!("{}&daily=temperature_2m_max,temperature_2m_min&forecast_days=1", weather::forecast_url(cfg.lat, cfg.lon));
+            let body = net::get(&url).ok();
+            let got = body.as_deref().and_then(parse);
+            let hl = body.as_deref().and_then(parse_hl);
             if let Ok(mut s) = state.lock() {
                 s.busy = false;
                 match got {
-                    Some(value) => s.obs = Some(Cached { at: std::time::Instant::now(), value }),
+                    Some(value) => {
+                        s.obs = Some(Cached { at: std::time::Instant::now(), value });
+                        s.hl = hl;
+                    }
                     None => s.failed = true,
                 }
             }
@@ -125,6 +169,13 @@ mod tests {
         assert!(o.is_day);
         assert!((o.temp_c - 8.4).abs() < 0.01);
         assert_eq!(weather::condition(o.code), Condition::Overcast);
+    }
+
+    #[test]
+    fn reads_the_days_high_and_low() {
+        let j = r#"{"daily":{"time":["2026-12-15"],"temperature_2m_max":[8.6],"temperature_2m_min":[2.6]}}"#;
+        assert_eq!(parse_hl(j), Some((9, 3)));
+        assert_eq!(parse_hl("{}"), None);
     }
 
     #[test]

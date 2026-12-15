@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use gpui_kit::component::Icon;
 use gpui_kit::*;
 
 use super::cfg::Cfg;
@@ -17,13 +18,15 @@ const MAX_HEADLINES: usize = 5;
 pub struct Headline {
     pub title: String,
     pub link: String,
+    /// When it was published, Unix seconds (none when the feed gives no readable date).
+    pub at: Option<i64>,
 }
 
 #[derive(Default)]
 struct State {
     items: Option<Cached<Vec<Headline>>>,
+    source: String,
     busy: bool,
-    failed: bool,
 }
 
 pub struct Feed {
@@ -32,6 +35,33 @@ pub struct Feed {
 
 pub fn make() -> Box<dyn CcWidget> {
     Box::new(Feed { state: Arc::new(Mutex::new(State::default())) })
+}
+
+/// "12 m", "1 h", "3 d": how long ago, from a Unix time.
+pub fn age_text(at: i64, now: i64) -> String {
+    let s = (now - at).max(0);
+    match s {
+        0..=3599 => format!("{} m", (s / 60).max(1)),
+        3600..=86_399 => format!("{} h", s / 3600),
+        _ => format!("{} d", s / 86_400),
+    }
+}
+
+fn parse_time(s: &str) -> Option<i64> {
+    let s = s.trim();
+    chrono::DateTime::parse_from_rfc2822(s).or_else(|_| chrono::DateTime::parse_from_rfc3339(s)).ok().map(|d| d.timestamp())
+}
+
+/// A short name for a feed address: the well-known ones by name, else the host without "www.".
+pub fn source_name(url: &str) -> String {
+    let host = url.trim_start_matches("https://").trim_start_matches("http://").split('/').next().unwrap_or("");
+    if host.ends_with("bbci.co.uk") || host.ends_with("bbc.co.uk") || host.ends_with("bbc.com") {
+        return "BBC News".into();
+    }
+    if host.ends_with("theverge.com") {
+        return "The Verge".into();
+    }
+    host.trim_start_matches("www.").trim_start_matches("feeds.").to_string()
 }
 
 fn unescape(s: &str) -> String {
@@ -104,7 +134,8 @@ pub fn parse(xml: &str) -> Vec<Headline> {
             let title = element(block, "title").map(unescape).unwrap_or_default();
             let link = element(block, "link").map(unescape).filter(|l| !l.is_empty()).or_else(|| atom_link(block)).unwrap_or_default();
             if !title.is_empty() && (link.starts_with("https://") || link.starts_with("http://")) {
-                out.push(Headline { title, link });
+                let at = ["pubDate", "published", "updated", "dc:date"].iter().find_map(|t| element(block, t).and_then(parse_time));
+                out.push(Headline { title, link, at });
                 if out.len() == MAX_HEADLINES {
                     return out;
                 }
@@ -138,38 +169,58 @@ impl CcWidget for Feed {
 
     fn render(&self, ctx: &Ctx) -> AnyElement {
         let look = Look::new(ctx);
-        let (items, busy, failed) = match self.state.lock() {
-            Ok(s) => (s.items.as_ref().map(|c| c.value.clone()).unwrap_or_default(), s.busy, s.failed),
-            Err(_) => (Vec::new(), false, true),
+        let (items, source) = match self.state.lock() {
+            Ok(s) => (s.items.as_ref().map(|c| c.value.clone()).unwrap_or_default(), s.source.clone()),
+            Err(_) => (Vec::new(), String::new()),
         };
-        let mut col = look.module().gap(px(look.tk.gap)).child(look.small(crate::t!("Haberler")));
-        if items.is_empty() {
-            let msg = if busy {
-                crate::t!("Yükleniyor…")
-            } else if failed {
-                crate::t!("Alınamadı")
-            } else {
-                ""
-            };
-            return col.child(look.small(msg)).into_any_element();
-        }
-        for (i, h) in items.into_iter().enumerate() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let orange: Hsla = rgba(0xFF9F_0AFF).into();
+        let dot: Hsla = rgba(0x0A84_FFFF).into();
+        let white: Hsla = rgba(0xFFFF_FFFF).into();
+        let head = div()
+            .h(px(17.))
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .w(px(16.))
+                    .h(px(16.))
+                    .rounded(px(4.))
+                    .bg(orange)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(gpui_kit::assets::IconName::Wifi).size(px(11.)).text_color(white)),
+            )
+            .child(div().text_size(px(look.tk.text_body)).font_weight(FontWeight::BOLD).child(crate::t!("Haberler")))
+            .child(div().flex_1().flex().justify_end().child(look.small(source)));
+        let mut col = look.module().p(px(10.)).gap(px(2.)).child(head);
+        // nothing to show yet (still fetching, or no answer): the header alone, no placeholder text
+        for (i, h) in items.into_iter().take(3).enumerate() {
             let url = h.link.clone();
             let hover = look.accent_soft();
+            let age = h.at.map(|t| age_text(t, now)).unwrap_or_default();
             let row = div()
                 .id(("feed-row", i))
                 .w_full()
-                .rounded(px(look.tk.radius_tile.min(8.0)))
-                .px(px(4.0))
-                .py(px(2.0))
+                .h(px(16.))
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(4.))
                 .text_size(px(look.tk.text_small))
                 .text_color(look.text())
-                .overflow_hidden()
-                .max_h(px(look.tk.text_small * 3.2))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .on_click(move |_, _, _| open_in_browser(url.clone()))
-                .child(h.title);
+                .child(div().w(px(5.)).h(px(5.)).flex_none().rounded(px(3.)).bg(dot))
+                .child(div().flex_1().min_w(px(0.)).truncate().child(h.title))
+                .child(div().flex_none().text_color(look.muted()).child(age));
             col = col.child(row);
         }
         col.into_any_element()
@@ -182,25 +233,25 @@ impl CcWidget for Feed {
                 return;
             }
             s.busy = true;
-            s.failed = false;
         }
         let feeds = Cfg::load().feeds;
         let state = Arc::clone(&self.state);
         std::thread::spawn(move || {
             let mut got = Vec::new();
+            let mut source = String::new();
             for url in feeds {
                 if let Ok(xml) = net::get(&url) {
                     got = parse(&xml);
                     if !got.is_empty() {
+                        source = source_name(&url);
                         break;
                     }
                 }
             }
             if let Ok(mut s) = state.lock() {
                 s.busy = false;
-                if got.is_empty() {
-                    s.failed = true;
-                } else {
+                if !got.is_empty() {
+                    s.source = source;
                     s.items = Some(Cached { at: std::time::Instant::now(), value: got });
                 }
             }
@@ -231,7 +282,7 @@ mod tests {
     fn rss_gives_five_clean_headlines() {
         let h = parse(RSS);
         assert_eq!(h.len(), 5);
-        assert_eq!(h[0], Headline { title: "First & best".into(), link: "https://site.example/1".into() });
+        assert_eq!(h[0], Headline { title: "First & best".into(), link: "https://site.example/1".into(), at: None });
         assert_eq!(h[1].link, "https://site.example/2?a=1&b=2");
         assert_eq!(h[2].link, "http://site.example/3");
         assert_eq!(h[4].title, "5");
@@ -242,6 +293,18 @@ mod tests {
         let h = parse(ATOM);
         assert_eq!(h.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), ["Hello", "World"]);
         assert_eq!(h[1].link, "https://blog.example/world");
+    }
+
+    #[test]
+    fn dates_and_ages_read_as_short_text() {
+        let xml = "<rss><channel><item><title>A</title><link>https://a.example/1</link><pubDate>Tue, 15 Dec 2026 16:30:00 GMT</pubDate></item></channel></rss>";
+        let h = parse(xml);
+        let at = h[0].at.unwrap();
+        assert_eq!(age_text(at, at + 12 * 60), "12 m");
+        assert_eq!(age_text(at, at + 3600), "1 h");
+        assert_eq!(age_text(at, at + 2 * 86_400), "2 d");
+        assert_eq!(age_text(at, at), "1 m");
+        assert_eq!(source_name("https://feeds.bbci.co.uk/news/rss.xml"), "BBC News");
     }
 
     #[test]

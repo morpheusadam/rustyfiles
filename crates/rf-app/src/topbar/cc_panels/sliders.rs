@@ -190,18 +190,18 @@ impl SlidersSection {
                     div()
                         .absolute()
                         .top_0()
-                        .left(px(14.))
+                        .left(px(11.))
                         .h_full()
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(8.))
-                        .text_size(px(t.text_body))
+                        .gap(px(7.))
+                        .text_size(px(t.text_small + 1.0))
                         .text_color(c)
-                        .child(Icon::new(icon).size(px(18.)).text_color(c))
+                        .child(Icon::new(icon).size(px(15.)).text_color(c))
                         .child(div().whitespace_nowrap().child(label_w.clone()))
                 };
-                let pct_el = move |c: Hsla| div().absolute().top_0().right(px(14.)).h_full().flex().items_center().text_size(px(t.text_small)).text_color(c).child(format!("{pct}%"));
+                let pct_el = move |c: Hsla| div().absolute().top_0().right(px(12.)).h_full().flex().items_center().text_size(px(t.text_small)).font_weight(FontWeight::BOLD).text_color(c).child(format!("{pct}%"));
                 div()
                     .id(("ccp-slider", row))
                     .relative()
@@ -289,7 +289,7 @@ impl SlidersSection {
 }
 
 /// Height of one wide slider bar.
-pub const BAR_H: f32 = 44.0;
+pub const BAR_H: f32 = 33.0;
 
 impl Render for SlidersSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

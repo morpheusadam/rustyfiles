@@ -1,6 +1,6 @@
 //! Clock: the time in big numerals, the Gregorian date and the Jalali date. Reads the time when drawn; owns nothing.
 
-use chrono::{Datelike, NaiveDateTime};
+use chrono::{Datelike, NaiveDateTime, Timelike};
 use gpui_kit::*;
 
 use super::style::Look;
@@ -35,14 +35,58 @@ impl CcWidget for Clock {
 
     fn render(&self, ctx: &Ctx) -> AnyElement {
         let look = Look::new(ctx);
-        let (time, greg, jal) = lines(chrono::Local::now().naive_local());
+        let now = chrono::Local::now().naive_local();
+        let (time, _, _) = lines(now);
+        let date = now.format("%a %d %b").to_string();
+        let (hour, minute) = (now.hour() % 12, now.minute());
+        let face = look.track();
+        let hand = look.text();
+        let orange: Hsla = rgba(0xFF9F_0AFF).into();
+        let dial = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let r = f32::from(bounds.size.width).min(f32::from(bounds.size.height)) / 2.0 - 1.0;
+                let c = (f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.0, f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0);
+                let mut ring = Vec::new();
+                for k in 0..=48 {
+                    let a = std::f32::consts::TAU * k as f32 / 48.0;
+                    ring.push(point(px(c.0 + a.cos() * r), px(c.1 + a.sin() * r)));
+                }
+                let mut b = PathBuilder::stroke(px(1.5));
+                b.add_polygon(&ring, true);
+                if let Ok(path) = b.build() {
+                    window.paint_path(path, face);
+                }
+                // angle 0 is twelve o'clock, clockwise
+                let mut line = |turn: f32, len: f32, width: f32, colour: Hsla| {
+                    let a = turn * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                    let pts = [point(px(c.0), px(c.1)), point(px(c.0 + a.cos() * len), px(c.1 + a.sin() * len))];
+                    let mut b = PathBuilder::stroke(px(width));
+                    b.add_polygon(&pts, false);
+                    if let Ok(path) = b.build() {
+                        window.paint_path(path, colour);
+                    }
+                };
+                line((hour as f32 + minute as f32 / 60.0) / 12.0, r * 0.5, 2.2, hand);
+                line(minute as f32 / 60.0, r * 0.78, 1.8, orange);
+            },
+        )
+        .size_full();
+        let side = (ctx.height - 20.0).min(46.0);
         look.module()
-            .items_start()
-            .justify_center()
-            .px(px(16.))
-            .child(look.big(time))
-            .child(look.small(greg))
-            .child(look.small(jal))
+            .p(px(10.))
+            .flex_row()
+            .items_center()
+            .gap(px(10.))
+            .child(div().w(px(side)).h(px(side)).flex_none().child(dial))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .child(div().h(px(26.)).flex().items_center().text_size(px(22.)).font_weight(FontWeight::BOLD).child(time))
+                    .child(div().h(px(15.)).flex().items_center().child(look.small(date))),
+            )
             .into_any_element()
     }
 

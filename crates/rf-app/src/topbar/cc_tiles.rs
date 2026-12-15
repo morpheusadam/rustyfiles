@@ -60,7 +60,7 @@ pub const ALL: &[Tile] = &[
     Tile { id: "bluetooth", title: "Bluetooth", glyph: "\u{E702}", act: Act::Radio(radio::Kind::Bluetooth) },
     Tile { id: "airplane", title: "Uçak modu", glyph: "\u{E709}", act: Act::Airplane },
     Tile { id: "dnd", title: "Rahatsız etmeyin", glyph: "\u{E708}", act: Act::Dnd },
-    Tile { id: "location", title: "Konum", glyph: "\u{E707}", act: Act::Location },
+    Tile { id: "location", title: "Konum", glyph: "\u{E724}", act: Act::Location },
     Tile { id: "dark", title: "Koyu mod", glyph: "\u{E793}", act: Act::Dark },
     Tile { id: "energy", title: "Pil tasarrufu", glyph: "\u{EBB5}", act: Act::Page("ms-settings:batterysaver") },
     Tile { id: "privacy", title: "Kamera ve mikrofon gizliliği", glyph: "\u{E722}", act: Act::Page("ms-settings:privacy-webcam") },

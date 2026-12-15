@@ -39,7 +39,8 @@ fn sliders_h(tk: &Tokens) -> f32 {
         SliderShape::WideBar => 3.0 * BAR_H + 2.0 * tk.gap,
         SliderShape::Hairline => 3.0 * 48.0 + 2.0 * tk.gap,
     };
-    rows + tk.gap + AUTO_H
+    // only the tall-pill theme keeps the auto-brightness row under the sliders (the others have its tile)
+    if tk.slider == SliderShape::TallPill { rows + tk.gap + AUTO_H } else { rows }
 }
 /// How long a hold on Wi-Fi or Bluetooth takes to open the detail view, milliseconds.
 const DETAIL_MS: u64 = 450;
@@ -784,8 +785,9 @@ impl Panel {
         let module = if self.dark { tk.module_dark } else { tk.module_light };
         let (cols, rows) = w.1.size().cells();
         let cell = lay::cell(tk.gap);
+        let _ = rows;
         let width = f32::from(cols) * cell + f32::from(cols - 1) * tk.gap;
-        let height = f32::from(rows) * cell + f32::from(rows - 1) * tk.gap;
+        let height = lay::widget_h(w.1.size(), tk.gap);
         let ctx = Ctx { dark: self.dark, text, muted, accent: self.accent, width, height, tokens: tk };
         let id = w.0.clone();
         let accent = self.accent;
@@ -982,7 +984,7 @@ impl Panel {
         let tk = self.tk;
         let side = lay::cell(tk.gap);
         let module = if self.dark { tk.module_dark } else { tk.module_light };
-        let mut col = div().w(px(side)).h(px(side)).flex_none().flex().flex_col().justify_between().p(px(14.)).rounded(px(tk.radius_module)).bg(Tint::new(module.0, f32::from(module.1) / 255.0).hsla());
+        let mut col = div().w(px(side)).h(px(side)).flex_none().flex().flex_col().justify_between().p(px(10.)).rounded(px(tk.radius_module)).bg(Tint::new(module.0, f32::from(module.1) / 255.0).hsla());
         let list: Vec<Tile> = self.tiles.iter().filter_map(|t| cc_tiles::get(t)).copied().take(4).collect();
         for (r, pair) in list.chunks(2).enumerate() {
             let mut line = div().flex().flex_row().justify_between();
@@ -999,21 +1001,25 @@ impl Panel {
         let on = self.states.get(t.id).copied().flatten() == Some(true);
         let known = !t.is_switch() || self.states.contains_key(t.id);
         let missing = t.is_switch() && matches!(self.states.get(t.id), Some(None));
-        let on_c = if t.id == "dnd" { 0x5E5CE6 } else { self.accent };
+        let on_c = match t.id {
+            "dnd" => 0x5E5CE6,
+            "location" => 0x8E8E93,
+            _ => self.accent,
+        };
         let id: &'static str = t.id;
         let tip = t.title;
         div()
             .id(("cc-round", i))
-            .w(px(62.))
-            .h(px(62.))
+            .w(px(46.))
+            .h(px(46.))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(31.))
+            .rounded(px(23.))
             .bg(if on { Tint::new(on_c, 1.0).hsla() } else { Tint::new(0xFFFFFF, 0.14).hsla() })
             .text_color(if on { Tint::new(0xFFFFFF, 1.0).hsla() } else { Tint::new(text, 1.0).hsla() })
-            .text_size(px(24.))
+            .text_size(px(20.))
             .font_family(crate::icons::windows_theme_font_family())
             .when(!known || missing, |d| d.opacity(0.5))
             .cursor_pointer()
@@ -1042,13 +1048,13 @@ impl Panel {
         let ctl = |id: &'static str, glyph: &'static str, t: Transport, big: bool, cx: &mut Context<Self>| {
             div()
                 .id(id)
-                .w(px(if big { 40. } else { 34. }))
-                .h(px(if big { 40. } else { 34. }))
+                .w(px(if big { 34. } else { 28. }))
+                .h(px(if big { 34. } else { 28. }))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(20.))
-                .text_size(px(if big { 22. } else { 18. }))
+                .rounded(px(17.))
+                .text_size(px(if big { 19. } else { 15. }))
                 .text_color(white)
                 .font_family(crate::icons::windows_theme_font_family())
                 .cursor_pointer()
@@ -1067,7 +1073,7 @@ impl Panel {
             .flex()
             .flex_col()
             .justify_between()
-            .p(px(14.))
+            .p(px(10.))
             .rounded(px(tk.radius_module))
             .bg(Tint::new(0x7B4FD8, 1.0).hsla())
             .text_color(white)
@@ -1079,7 +1085,7 @@ impl Panel {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_size(px(tk.text_body + 2.0)).font_weight(FontWeight::BOLD).truncate().child(title))
+                    .child(div().text_size(px(tk.text_body)).font_weight(FontWeight::BOLD).truncate().child(title))
                     .child(div().text_size(px(tk.text_small)).text_color(Tint::new(0xFFFFFF, 0.7).hsla()).truncate().child(artist)),
             )
             .child(
@@ -1133,7 +1139,7 @@ impl Panel {
                     this.press(*t, cx);
                 }
             }));
-        Some(div().h(px(sliders_h(tk))).flex_none().flex().flex_col().gap(px(tk.gap)).child(sl).child(row).into_any_element())
+        Some(div().h(px(sliders_h(tk))).flex_none().flex().flex_col().gap(px(tk.gap)).child(sl).when(tk.slider == SliderShape::TallPill, |d| d.child(row)).into_any_element())
     }
 }
 
