@@ -201,6 +201,12 @@ pub fn set_location_allowed(allow: bool) {
     }
 }
 
+/// Whether some program has registered a link scheme (`tg`, `whatsapp`, `ms-yourphone`): the way the panel tells an app is installed
+/// without starting it. One key read; asked when the Add sheet opens or a tile is pressed, never on a timer.
+pub fn scheme_installed(scheme: &str) -> bool {
+    windows_registry::CLASSES_ROOT.open(scheme).is_ok_and(|k| k.get_string("URL Protocol").is_ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
