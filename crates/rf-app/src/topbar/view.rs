@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::config::{self, Config};
+use crate::dock::look;
 
 #[derive(Default)]
 pub struct TopBar {
@@ -36,10 +37,16 @@ pub fn clock_lines(persian: bool) -> (String, String) {
 }
 
 impl TopBar {
-    fn stat(&self, id: &'static str, text: String, open: Option<&'static str>) -> Stateful<Div> {
-        let d = div().id(id).flex().items_center().px(px(4.)).rounded(px(4.)).child(text);
+    /// A reading in a slot of fixed width, so the bar does not shift when the digits change; a click opens `open`, if given.
+    fn stat(&self, id: &'static str, width: f32, text: String, open: Option<&'static str>) -> Stateful<Div> {
+        let dark = rf_win::accent::system_is_dark();
+        let d = div().id(id).w(px(width)).h(px(28.)).flex().items_center().justify_center().rounded(px(6.)).child(text);
         match open {
-            Some(exe) => d.cursor_pointer().hover(|s| s.bg(c(0xffffff22))).on_click(move |_, _, _| config::launch(exe, &[])),
+            Some(exe) => d
+                .cursor_pointer()
+                .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
+                .on_click(move |_, _, _| config::launch(exe, &[])),
             None => d,
         }
     }
@@ -47,7 +54,7 @@ impl TopBar {
 
 impl Render for TopBar {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let text = c(0xf2f2f5ff);
+        let dark = rf_win::accent::system_is_dark();
         let font = crate::icons::windows_theme_font_family();
         let buttons: Vec<Stateful<Div>> = self
             .cfg
@@ -60,17 +67,17 @@ impl Render for TopBar {
                 let has_glyph = !b.glyph.is_empty();
                 div()
                     .id(("topbar-button", i))
-                    .w(px(26.))
-                    .h(px(24.))
+                    .w(px(28.))
+                    .h(px(28.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(5.))
+                    .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(px(14.))
+                    .text_size(px(15.))
                     .when(has_glyph, |d| d.font_family(font))
-                    .hover(|s| s.bg(c(0xffffff22)))
-                    .active(|s| s.bg(c(0xffffff33)))
+                    .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+                    .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                     .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(w, cx))
                     .on_click(move |_, _, _| config::launch(&cmd, &args))
                     .child(glyph)
@@ -79,32 +86,30 @@ impl Render for TopBar {
 
         let s = self.sample;
         let net = format!("\u{2193}{} \u{2191}{}", speed(s.down), speed(s.up));
-        let mut right = div().flex_1().flex().items_center().justify_end().gap(px(10.));
+        let sep = || div().w(px(1.)).h(px(14.)).mx(px(4.)).bg(look::separator(dark).hsla());
+        let mut right = div().flex_1().flex().items_center().justify_end().gap(px(8.));
         right = right
-            .child(self.stat("topbar-cpu", format!("CPU {}%", s.cpu), Some("taskmgr.exe")))
-            .child(self.stat("topbar-ram", format!("RAM {}%", s.ram), Some("taskmgr.exe")))
-            .child(self.stat("topbar-net", net, None));
+            .child(self.stat("topbar-cpu", 64., format!("CPU {}%", s.cpu), Some("taskmgr.exe")))
+            .child(self.stat("topbar-ram", 64., format!("RAM {}%", s.ram), Some("taskmgr.exe")))
+            .child(sep())
+            .child(self.stat("topbar-net", 112., net, None));
         if !self.layout.is_empty() {
-            right = right.child(self.stat("topbar-lang", self.layout.clone(), None));
+            right = right.child(sep()).child(self.stat("topbar-lang", 32., self.layout.clone(), None));
         }
         if let Some((pct, charging)) = self.battery {
-            right = right.child(self.stat("topbar-battery", format!("{}{pct}%", if charging { "\u{26A1}" } else { "" }), None));
+            right = right.child(sep()).child(self.stat("topbar-battery", 56., format!("{}{pct}%", if charging { "+" } else { "" }), None));
         }
 
         div()
             .size_full()
             .flex()
             .items_center()
-            .px(px(8.))
-            .bg(c(0x14141bd9))
-            .text_color(text)
+            .px(px(12.))
+            .bg(look::fallback_fill(dark).hsla())
+            .text_color(look::text(dark).hsla())
             .text_size(px(12.))
-            .child(div().flex_1().flex().items_center().gap(px(2.)).children(buttons))
-            .child(div().flex().items_center().gap(px(8.)).child(self.time.clone()).child(self.date.clone()))
+            .child(div().flex_1().flex().items_center().gap(px(8.)).children(buttons))
+            .child(div().flex().items_center().gap(px(8.)).child(self.time.clone()).child(div().text_color(look::text_secondary(dark).hsla()).child(self.date.clone())))
             .child(right)
     }
-}
-
-fn c(v: u32) -> Hsla {
-    rgba(v).into()
 }
