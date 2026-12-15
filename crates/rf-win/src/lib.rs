@@ -69,6 +69,7 @@ pub mod topbar_audio;
 pub mod topbar_media;
 pub mod topbar_sys;
 pub mod tiles;
+pub mod topbar_notif;
 pub mod known;
 pub mod libraries;
 pub mod ftp;

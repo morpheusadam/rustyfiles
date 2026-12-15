@@ -26,6 +26,8 @@ mod extra;
 mod jalali;
 mod power_panel;
 mod premium;
+pub(crate) mod notif;
+mod notif_ui;
 mod prefs;
 mod template;
 mod sys;
@@ -50,6 +52,14 @@ pub(crate) fn cc_split(saved: &[String]) -> (Vec<String>, Vec<String>) {
 }
 pub(crate) fn cc_join(tiles: &[String], widgets: &[String]) -> Vec<String> {
     cc_layout::join(tiles, widgets)
+}
+/// Notification banners: where they appear (Settings).
+pub(crate) fn notif_position_choices() -> Vec<(u8, String)> {
+    notif::position_choices()
+}
+/// Notification banners: the sound (Settings).
+pub(crate) fn notif_sound_choices() -> Vec<(u8, String)> {
+    notif::sound_choices()
 }
 
 use std::cell::Cell;
@@ -246,14 +256,19 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         return;
     }
 
+    notif_ui::sync(cx, &settings);
     let reload = Rc::new(Cell::new(false));
     let stop = Rc::new(Cell::new(false));
 
     // messages from the main rustyfiles
     if let Some(mut messages) = messages {
         let (reload, stop) = (reload.clone(), stop.clone());
-        cx.spawn(async move |_| {
+        cx.spawn(async move |cx| {
             while let Some(line) = messages.next().await {
+                if let Some((title, body, app)) = notif::parse(&line) {
+                    let _ = cx.update(|cx| notif_ui::push_own(cx, &title, &body, &app));
+                    continue;
+                }
                 match line.trim() {
                     "reload" => reload.set(true),
                     "stop" => {
@@ -302,6 +317,9 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                     settings = s;
                 }
                 cfg = prefs::build(&settings, &file_cfg);
+                if settings_changed {
+                    cx.update(|cx| notif_ui::sync(cx, &settings));
+                }
             }
             // another monitor arrangement, scale or height, a monitor that came or went, or a window that took the band (the shell
             // tells a bar with ABN_POSCHANGED, which these windows have no callback for): work out the bars again
@@ -351,7 +369,10 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                     b.hidden.set(fs);
                     if fs {
                         rf_win::topbar::set_visible(b.hwnd, false);
-                        cx.update(|cx| cc_panel::close(cx));
+                        cx.update(|cx| {
+                            cc_panel::close(cx);
+                            notif_ui::hide_all(cx);
+                        });
                     } else {
                         place_bar(b.hwnd, &b.styled, m, cfg.band());
                         rf_win::topbar::set_visible(b.hwnd, true);
