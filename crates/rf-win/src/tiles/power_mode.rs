@@ -19,10 +19,12 @@ pub const GUID_PERFORMANCE: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_463
 /// "Better performance" of Windows 10 / early 11: counted as Performance when read.
 pub const GUID_BETTER_PERFORMANCE: GUID = GUID::from_u128(0x3af9b8d9_7c97_431d_ad78_34a8bfea439f);
 
-#[link(name = "powrprof")]
-unsafe extern "system" {
-    fn PowerGetEffectiveOverlayScheme(effective: *mut GUID) -> u32;
-    fn PowerSetActiveOverlayScheme(overlay: GUID) -> u32;
+/// The two overlay calls are exported by powrprof.dll but missing from its import library, so they are looked up when used.
+fn proc(name: &'static [u8]) -> anyhow::Result<unsafe extern "system" fn() -> isize> {
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::core::{PCSTR, w};
+    let lib = unsafe { LoadLibraryW(w!("powrprof.dll"))? };
+    unsafe { GetProcAddress(lib, PCSTR(name.as_ptr())) }.ok_or_else(|| anyhow::anyhow!("powrprof export missing"))
 }
 
 pub fn guid_of(mode: Mode) -> GUID {
@@ -47,14 +49,18 @@ pub fn mode_of(g: &GUID) -> Mode {
 /// The mode now in effect.
 pub fn get() -> anyhow::Result<Mode> {
     let mut g = GUID::zeroed();
-    let r = unsafe { PowerGetEffectiveOverlayScheme(&mut g) };
+    let f = proc(b"PowerGetEffectiveOverlayScheme\0")?;
+    let f: unsafe extern "system" fn(*mut GUID) -> u32 = unsafe { std::mem::transmute(f) };
+    let r = unsafe { f(&mut g) };
     anyhow::ensure!(r == 0, "PowerGetEffectiveOverlayScheme failed ({r})");
     Ok(mode_of(&g))
 }
 
 /// Switches the mode (no administrator rights needed).
 pub fn set(mode: Mode) -> anyhow::Result<()> {
-    let r = unsafe { PowerSetActiveOverlayScheme(guid_of(mode)) };
+    let f = proc(b"PowerSetActiveOverlayScheme\0")?;
+    let f: unsafe extern "system" fn(GUID) -> u32 = unsafe { std::mem::transmute(f) };
+    let r = unsafe { f(guid_of(mode)) };
     anyhow::ensure!(r == 0, "PowerSetActiveOverlayScheme failed ({r})");
     Ok(())
 }
