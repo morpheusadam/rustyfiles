@@ -1318,6 +1318,11 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, s
     for (sec, rows) in grouped(&entries()) {
         crate::settings_view::part_at(out.len(), sec.sub());
         out.push(section(p, sec.title_at(s.dock_position)));
+        // the top bar's page is made of cards (`dock/topbar_card.rs`): the look, the screens, the layout editor, then what is left
+        if matches!(sec, Section::TopBar) {
+            out.extend(topbar_parts(p, s, &rows));
+            continue;
+        }
         let mut rows = rows.into_iter().peekable();
         while let Some(e) = rows.next() {
             if e.field == "dock_keep_thin_on_hover" && !s.dock_thin_when_maximized {
@@ -1361,6 +1366,28 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, s
         }
     }
     out
+}
+
+/// The Top bar page below its title: the look, the screens, the layout editor (it takes the place of one row for each reading and of the
+/// template, screens and control centre rows), then the rows that have no card (size, text size, launcher buttons). The clock's switches
+/// are in the editor, under the bar, when the clock is picked.
+fn topbar_parts(p: &Palette, s: &Settings, rows: &[Entry]) -> Vec<AnyElement> {
+    use crate::dock::topbar_card;
+    let mut out = vec![section(p, t!("Görünüm"))];
+    out.extend(topbar_card::appearance(p, s));
+    out.push(section(p, t!("Ekranlar")));
+    out.push(topbar_card::displays(p, s).into_any_element());
+    out.push(section(p, t!("Çubuk düzeni")));
+    out.push(topbar_card::layout(p, s).into_any_element());
+    out.push(section(p, t!("Davranış")));
+    out.extend(rows.iter().filter(|e| !in_topbar_card(e.field)).map(|e| row(p, s, e, None)));
+    out
+}
+
+/// The Top bar entries a card of `dock/topbar_card.rs` draws instead of a row.
+fn in_topbar_card(field: &str) -> bool {
+    field.starts_with("topbar_w_")
+        || matches!(field, "topbar_template" | "topbar_all_monitors" | "cc_theme" | "topbar_clock24" | "topbar_date_gregorian" | "topbar_date_jalali" | "topbar_date_weekday")
 }
 
 fn row(p: &Palette, s: &Settings, e: &Entry, slider: Option<AnyElement>) -> AnyElement {
@@ -2047,10 +2074,12 @@ mod tests {
         let s = Settings { dock_enabled: true, ..Default::default() };
         let sections = grouped(&all).len();
         let extras = usize::from(parts::held_off_line(&s).is_some()) + crate::dock::weather_card::cards(&p, &s).len() + 2;
-        let ungrouped = 1 + sections + all.len() + extras;
+        let top: Vec<Entry> = all.iter().filter(|e| matches!(e.section, Section::TopBar)).cloned().collect();
+        let top_len = topbar_parts(&p, &s, &top).len();
+        let ungrouped = 1 + sections + (all.len() - top.len()) + top_len + extras;
         assert_eq!(page(&p, &s, None, None, None).len(), ungrouped, "every entry is a row of its own: the style is no longer drawn inside the backdrop's card");
         let off = Settings { dock_enabled: false, ..Default::default() };
         let off_extras = usize::from(parts::held_off_line(&off).is_some()) + crate::dock::weather_card::cards(&p, &off).len() + 2;
-        assert_eq!(page(&p, &off, None, None, None).len(), 1 + sections + all.len() + off_extras);
+        assert_eq!(page(&p, &off, None, None, None).len(), 1 + sections + (all.len() - top.len()) + top_len + off_extras);
     }
 }

@@ -27,7 +27,8 @@ mod template;
 mod sys;
 mod view;
 
-pub(crate) use prefs::{font_choices, height_choices, slot_choices, template_choices};
+pub(crate) use prefs::{Widget, font_choices, height_choices, plan, slot_choices, template_choices};
+pub(crate) use template::Template;
 /// The Control Center looks for the picker (Settings).
 pub(crate) fn cc_theme_choices() -> Vec<(u8, String)> {
     cc_theme::choices()
