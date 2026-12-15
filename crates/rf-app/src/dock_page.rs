@@ -127,6 +127,8 @@ pub(crate) enum Control {
     Pick(fn(&Settings) -> u8, fn(&mut Settings, u8), fn() -> Vec<(u8, String)>),
     /// Custom image path for the dock's Start button (Browse + Reset).
     StartIcon(fn(&Settings) -> &str, fn(&mut Settings, String)),
+    /// A .wav file for the top bar's notification sound (Browse + Reset).
+    SoundFile(fn(&Settings) -> &str, fn(&mut Settings, String)),
 }
 
 /// How an entry is drawn with the current settings.
@@ -838,6 +840,56 @@ pub(crate) fn entries() -> Vec<Entry> {
             None,
             Control::Apps(|s| s.topbar_launchers.as_str(), |s, v| s.topbar_launchers = v),
         ),
+        e(
+            "topbar-notif-banners",
+            "topbar_notif_banners",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: bildirim bannerları ve merkezi"),
+            Some(t!("Açıkken yeni bildirimler çubuğun altında cam bir kart olarak kayarak gelir; zil, uygulamaya göre gruplanmış bildirim merkezini açar. Windows'un bildirim erişimine izin verilmiş olmalıdır. Kapalıyken zil Windows'un bildirim merkezini açar.")),
+            Control::Switch(|s| s.topbar_notif_banners, |s, v| s.topbar_notif_banners = v),
+        ),
+        e(
+            "topbar-notif-position",
+            "topbar_notif_position",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: bildirim konumu"),
+            Some(t!("Bannerların ve bildirim merkezinin çubuğun altında nerede açılacağı.")),
+            Control::Pick(|s| s.topbar_notif_position, |s, v| s.topbar_notif_position = v, crate::topbar::notif_position_choices),
+        ),
+        e(
+            "topbar-notif-dnd",
+            "topbar_notif_dnd",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: Rahatsız etmeyin"),
+            Some(t!("Açıkken yeni bildirimler banner olarak gösterilmez, yalnızca bildirim merkezine eklenir.")),
+            Control::Switch(|s| s.topbar_notif_dnd, |s, v| s.topbar_notif_dnd = v),
+        ),
+        e(
+            "topbar-notif-sound",
+            "topbar_notif_sound",
+            General,
+            Needs::Nothing,
+            L::Volume1,
+            t!("Üst çubuk: bildirim sesi"),
+            Some(t!("Yeni bir banner gösterilirken çalan ses. Rahatsız etmeyin açıkken ses çalmaz.")),
+            Control::Pick(|s| s.topbar_notif_sound, |s, v| s.topbar_notif_sound = v, crate::topbar::notif_sound_choices),
+        ),
+        e(
+            "topbar-notif-sound-file",
+            "topbar_notif_sound_file",
+            General,
+            Needs::Nothing,
+            L::Volume1,
+            t!("Üst çubuk: özel bildirim sesi"),
+            Some(t!("\"Özel dosya\" seçiliyken çalan .wav dosyası. Dosya seçilmezse varsayılan çınlama çalar.")),
+            Control::SoundFile(|s| s.topbar_notif_sound_file.as_str(), |s, v| s.topbar_notif_sound_file = v),
+        ),
         // ---- SOL ADA
         e(
             "dock-own-start",
@@ -1277,7 +1329,7 @@ fn row(p: &Palette, s: &Settings, e: &Entry, slider: Option<AnyElement>) -> AnyE
         Control::City(get, _) => Some(city_line(get(s))),
         Control::Apps(get, _) => Some(get(s).trim().to_string()).filter(|v| !v.is_empty()),
         Control::Calendar(get, _) => Some(if get(s).trim().is_empty() { t!("Ayarlanmadı: takvimde etkinlik gösterilmez") } else { t!("Ayarlandı: etkinlikleri saatin panelinde") }.to_string()),
-        Control::StartIcon(get, _) => {
+        Control::StartIcon(get, _) | Control::SoundFile(get, _) => {
             let p = get(s).trim();
             if p.is_empty() {
                 e.desc.map(str::to_string)
@@ -1511,6 +1563,14 @@ fn live_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
             Some(t!("Google Takvim'de: takvimin ayarları › \"iCal biçimindeki gizli adres\". Outlook ve Apple takvimlerinin yayımlanmış bağlantıları da olur. Etkinlikler yalnızca okunur, oturum açılmaz; adres bu bilgisayarda kalır.").to_string()),
             "https://calendar.google.com/calendar/ical/…/basic.ics".to_string(),
         ),
+        Control::SoundFile(get, set) => {
+            let has = !get(s).trim().is_empty();
+            h_flex()
+                .gap_2()
+                .child(button(e.id, p, t!("Gözat"), move |_, cx| pick_sound_file(cx, set)))
+                .children(has.then(|| button("topbar-notif-sound-file-reset", p, t!("Sıfırla"), move |_, cx| settings::update(cx, |s| set(s, String::new())))))
+                .into_any_element()
+        }
         Control::StartIcon(get, set) => {
             let has = !get(s).trim().is_empty();
             h_flex()
@@ -1520,6 +1580,23 @@ fn live_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
                 .into_any_element()
         }
     }
+}
+
+fn pick_sound_file(cx: &mut App, set: fn(&mut Settings, String)) {
+    let (tx, rx) = futures::channel::oneshot::channel::<Option<std::path::PathBuf>>();
+    let title = t!("Bildirim sesi seç").to_string();
+    let filter_label = t!("Ses dosyaları (WAV)").to_string();
+    rf_win::sta::run(move |owner| {
+        use rf_win::dialogs::{Pick, pick};
+        let filters = [(filter_label.as_str(), "*.wav")];
+        let r = pick(owner, &title, Pick::File { filters: &filters });
+        let _ = tx.send(r);
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Some(path)) = rx.await else { return };
+        let _ = cx.update(|cx| settings::update(cx, |s| set(s, path.display().to_string())));
+    })
+    .detach();
 }
 
 fn pick_start_icon(cx: &mut App, set: fn(&mut Settings, String)) {
@@ -1605,7 +1682,7 @@ fn inert_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
         Control::Pick(get, _, choices) => label(choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_else(|| get(s).to_string())),
         Control::AppsWhere(get, _) => label(apps_where_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::Search(get, _) => label(search_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
-        Control::City(..) | Control::Apps(..) | Control::Calendar(..) | Control::StartIcon(..) => v_flex().into_any_element(),
+        Control::City(..) | Control::Apps(..) | Control::Calendar(..) | Control::StartIcon(..) | Control::SoundFile(..) => v_flex().into_any_element(),
     }
 }
 
@@ -1737,7 +1814,7 @@ mod tests {
         assert_eq!(secs, Section::ALL.to_vec(), "an empty section would be a heading with nothing under it");
         // the sections hold what the page promises
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow", "topbar", "topbar_w_launchers", "topbar_w_clock", "topbar_w_cpu", "topbar_w_ram", "topbar_w_net", "topbar_w_lang", "topbar_w_battery", "topbar_w_notify", "topbar_w_quick", "topbar_w_lock", "topbar_w_power", "topbar_w_taskview", "topbar_w_desktops", "topbar_height", "topbar_font", "topbar_clock24", "topbar_date_gregorian", "topbar_date_jalali", "topbar_date_weekday", "topbar_launchers"]);
+        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow", "topbar", "topbar_w_launchers", "topbar_w_clock", "topbar_w_cpu", "topbar_w_ram", "topbar_w_net", "topbar_w_lang", "topbar_w_battery", "topbar_w_notify", "topbar_w_quick", "topbar_w_lock", "topbar_w_power", "topbar_w_taskview", "topbar_w_desktops", "topbar_height", "topbar_font", "topbar_clock24", "topbar_date_gregorian", "topbar_date_jalali", "topbar_date_weekday", "topbar_launchers", "topbar_notif_banners", "topbar_notif_position", "topbar_notif_dnd", "topbar_notif_sound", "topbar_notif_sound_file"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_icon", "dock_start_main_only", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_win_search", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hyperisland", "dock_hover_previews", "dock_preview_middle_close", "dock_app_menu", "dock_thin_when_maximized", "dock_keep_thin_on_hover", "dock_compact_when_thin", "dock_window_titles", "dock_apps_where", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_show_task_manager", "dock_running_divider", "dock_app_badges", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_volume_preview_sound", "dock_volume_mixer", "dock_own_calendar", "dock_calendar_url", "dock_own_notifications", "dock_battery_level", "dock_clock_seconds", "dock_language_hint"]);
@@ -1827,6 +1904,10 @@ mod tests {
             Control::StartIcon(get, set) => {
                 assert_ne!(get(s), "custom.png");
                 set(s, "custom.png".to_string());
+            }
+            Control::SoundFile(get, set) => {
+                assert_ne!(get(s), "custom.wav");
+                set(s, "custom.wav".to_string());
             }
         }
     }
