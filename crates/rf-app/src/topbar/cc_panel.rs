@@ -96,9 +96,10 @@ pub fn toggle(cx: &mut App, monitor: Option<isize>) {
     }
 }
 
-fn make_window(cx: &mut App) -> Option<(WindowHandle<Panel>, isize)> {
+fn make_window(cx: &mut App, x: f32, y: f32) -> Option<(WindowHandle<Panel>, isize)> {
+    // made where it will be shown (#279): the toolkit settles a new window back at its creation rectangle after the first show
     let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(330.), px(400.))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(330.), px(400.))))),
         display_id: cx.primary_display().map(|d| d.id()),
         titlebar: None,
         focus: false,
@@ -138,7 +139,9 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
     let (win, hwnd) = match host_g(cx).win {
         Some(w) => (w, host_g(cx).hwnd),
         None => {
-            let Some((w, hwnd)) = make_window(cx) else { return };
+            let x = ((mon.work.right as f32) / scale - MARGIN - 330.).max(0.);
+            let y = (mon.work.top as f32) / scale + MARGIN;
+            let Some((w, hwnd)) = make_window(cx, x, y) else { return };
             let h = host_g(cx);
             h.win = Some(w);
             h.hwnd = hwnd;
@@ -164,7 +167,7 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
         if fresh {
             // The very first show: the toolkit settles the new window at its creation rectangle (top left) a moment after
             // it is shown, which used to leave the first opening there. Placed again until it stays where it belongs.
-            for ms in [40u64, 90, 160, 300] {
+            for ms in [40u64, 90, 160, 300, 500, 800] {
                 cx.background_executor().timer(Duration::from_millis(ms)).await;
                 if !cx.update(|cx| host_g(cx).open) {
                     break;
