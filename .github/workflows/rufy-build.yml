@@ -1,0 +1,37 @@
+# RUFY (morpheusadam fork): Windows x64 build of our main (upstream + top bar) on every push.
+# Result: release "rufy-latest" with rufy-windows-x64.zip
+name: RUFY Windows build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rufy-build
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rufy-x64
+      - name: Build
+        run: cargo build --release -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+      - name: Pack
+        shell: pwsh
+        run: |
+          $a = 'target/release'
+          New-Item -ItemType Directory rufy | Out-Null
+          Copy-Item "$a/rustyfiles.exe", "$a/directlook.exe", "$a/rustyfiles-shellguard.exe", "$a/rustyfiles-elevated.exe", "$a/rustyfiles-launcher.exe", "$a/rustyfiles_dialog.dll", LICENSE rufy
+          Compress-Archive rufy/* rufy-windows-x64.zip
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete rufy-latest --yes --cleanup-tag 2>$null
+          gh release create rufy-latest rufy-windows-x64.zip --title "RUFY latest ($($env:GITHUB_SHA.Substring(0,7)))" --notes "rustyfiles upstream + Morpheus top bar. Built from $env:GITHUB_SHA" --target $env:GITHUB_SHA --latest
