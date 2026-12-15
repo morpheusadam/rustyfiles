@@ -215,7 +215,7 @@ fn agent() -> ureq::Agent {
     agent_with(BODY_LIMIT)
 }
 
-fn agent_with(body_limit: std::time::Duration) -> ureq::Agent {
+pub(crate) fn agent_with(body_limit: std::time::Duration) -> ureq::Agent {
     let mut config = ureq::Agent::config_builder()
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .timeout_recv_body(Some(body_limit))

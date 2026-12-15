@@ -11,6 +11,7 @@
 
 mod cc_edit;
 #[allow(dead_code)]
+mod app_links;
 mod cc_layout;
 mod cc_panel;
 mod cc_panels;
