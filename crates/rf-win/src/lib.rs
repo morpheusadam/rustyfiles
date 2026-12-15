@@ -63,6 +63,8 @@ pub mod hash;
 pub mod indexer;
 pub mod inputlang;
 pub mod topbar;
+pub mod topbar_audio;
+pub mod topbar_media;
 pub mod known;
 pub mod libraries;
 pub mod ftp;

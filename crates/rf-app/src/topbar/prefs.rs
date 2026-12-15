@@ -24,10 +24,12 @@ pub enum Widget {
     Power,
     TaskView,
     Desktops,
+    Media,
+    Volume,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 13] = [
+    pub const ALL: [Widget; 15] = [
         Widget::Launchers,
         Widget::Clock,
         Widget::Cpu,
@@ -41,6 +43,8 @@ impl Widget {
         Widget::Power,
         Widget::TaskView,
         Widget::Desktops,
+        Widget::Media,
+        Widget::Volume,
     ];
 
     /// Writes this reading's place into the settings (the edit mode of the bar saves with it).
@@ -59,6 +63,8 @@ impl Widget {
             Widget::Power => s.topbar_w_power = v,
             Widget::TaskView => s.topbar_w_taskview = v,
             Widget::Desktops => s.topbar_w_desktops = v,
+            Widget::Media => s.topbar_w_media = v,
+            Widget::Volume => s.topbar_w_volume = v,
         }
     }
 
@@ -77,6 +83,8 @@ impl Widget {
             Widget::Power => s.topbar_w_power,
             Widget::TaskView => s.topbar_w_taskview,
             Widget::Desktops => s.topbar_w_desktops,
+            Widget::Media => s.topbar_w_media,
+            Widget::Volume => s.topbar_w_volume,
         }
     }
 }
@@ -87,6 +95,13 @@ pub struct Plan {
     pub left: Vec<Widget>,
     pub middle: Vec<Widget>,
     pub right: Vec<Widget>,
+}
+
+impl Plan {
+    /// Whether a reading is on the bar at all.
+    pub fn has(&self, w: Widget) -> bool {
+        self.left.contains(&w) || self.middle.contains(&w) || self.right.contains(&w)
+    }
 }
 
 pub fn plan(s: &Settings) -> Plan {

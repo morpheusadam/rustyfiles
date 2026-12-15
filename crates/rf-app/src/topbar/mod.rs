@@ -10,6 +10,7 @@
 //! The pipe takes one word per line: `ping`, `reload` (read the file again now), `stop`.
 
 mod config;
+mod extra;
 mod jalali;
 mod prefs;
 mod template;
@@ -235,6 +236,9 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             let battery = rf_win::topbar::battery();
             let desktops = rf_win::topbar::desktops();
             let (time, date) = cfg.clock.lines();
+            // (asked only while shown: the readers sleep otherwise)
+            let media = cfg.plan.has(prefs::Widget::Media).then(rf_win::topbar_media::now).flatten();
+            let volume = cfg.plan.has(prefs::Widget::Volume).then(rf_win::topbar_audio::now).flatten();
             let cfg_now = cfg.clone();
             let alive = cx.update(|cx| {
                 handle
@@ -245,10 +249,12 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                             && bar.desktops == desktops
                             && bar.time == time
                             && bar.date == date
+                            && bar.media == media
+                            && bar.volume == volume
                             && bar.cfg == cfg_now;
                         if !same {
                             let (edit, menu) = (bar.edit.take(), bar.menu);
-                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date, edit, menu };
+                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date, media, volume, edit, menu };
                             cx.notify();
                         }
                     })

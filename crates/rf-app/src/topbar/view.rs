@@ -26,6 +26,9 @@ pub struct TopBar {
     pub edit: Option<Edit>,
     /// The small menu a right click on the bar opens (edit the layout, open the settings).
     pub menu: bool,
+    /// The now-playing and volume widgets' latest readings (the tick compares them; they draw from the readers' own picture).
+    pub media: Option<rf_win::topbar_media::Now>,
+    pub volume: Option<rf_win::topbar_audio::Volume>,
 }
 
 /// Set when edit mode wrote the settings; the bar's timer then reads them again.
@@ -116,7 +119,7 @@ impl TopBar {
     }
 
     /// The size of a button or a reading's slot: 28 px, or less on a bar too low for it.
-    fn hit(&self) -> f32 {
+    pub(super) fn hit(&self) -> f32 {
         (self.cfg.height - 2.0).min(28.0)
     }
 
@@ -250,7 +253,7 @@ impl TopBar {
     }
 
     /// An icon-only button for one of Windows' own surfaces; `tip` is its tooltip, `glyph` a Segoe Fluent icon.
-    fn system_button(&self, id: &'static str, glyph: &'static str, tip: String, rgb: Option<u32>, on_click: fn()) -> AnyElement {
+    pub(super) fn system_button(&self, id: &'static str, glyph: &'static str, tip: String, rgb: Option<u32>, on_click: fn()) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         let hit = self.hit();
         let colour = rgb.map(|c| Tint::new(c, 1.0)).unwrap_or(look::text(dark));
@@ -377,6 +380,8 @@ impl TopBar {
             Widget::Power => self.system_button("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), Some(template::POWER), || {
                 rf_win::dock::triggers::power_user_menu();
             }),
+            Widget::Media => self.media_widget()?,
+            Widget::Volume => self.volume_widget()?,
             Widget::Battery => {
                 let (pct, charging) = self.battery?;
                 let rgb = if charging {
