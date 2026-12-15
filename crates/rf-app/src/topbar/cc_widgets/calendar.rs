@@ -59,7 +59,7 @@ pub fn grid(jalali_month: bool, today: NaiveDate) -> Grid {
     let title = named.split_once(' ').map(|(_, rest)| rest.to_string()).unwrap_or(named);
     Grid {
         title,
-        offset: first.weekday().num_days_from_saturday() as usize,
+        offset: (first.weekday().num_days_from_monday() as usize + 2) % 7,
         days: days as u32,
         today: jd,
         heads: ["Sh", "Y", "D", "S", "Ch", "P", "J"],
