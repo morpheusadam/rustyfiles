@@ -12,6 +12,7 @@
 #[allow(dead_code)]
 mod cc_layout;
 mod cc_panel;
+mod cc_panels;
 #[allow(dead_code)]
 mod cc_tiles;
 #[allow(dead_code)]

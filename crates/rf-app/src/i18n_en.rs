@@ -3450,4 +3450,11 @@ pub const EN: &[(&str, &str)] = &[
     ("Cüzdan", "Wallet"),
     ("Tara", "Scan"),
     ("Fan modu", "Fan mode"),
+    // Control Center panels (sliders, Wi-Fi, Bluetooth)
+    ("Dizüstü", "Laptop"),
+    ("Diğer ağlar", "Other networks"),
+    ("Katıl", "Join"),
+    ("Ağ bulunamadı", "No networks found"),
+    ("Ana ses", "Master volume"),
+    ("Ağlar aranıyor", "Searching for networks"),
 ];
