@@ -3394,5 +3394,12 @@ pub const EN: &[(&str, &str)] = &[
     // Add-on cards: a check and a settings button of their own
     ("Güncel", "Up to date"),
     ("HyperTask ayarları", "HyperTask settings"),
+    // Control Center panels (sliders, Wi-Fi, Bluetooth)
+    ("Dizüstü", "Laptop"),
+    ("Diğer ağlar", "Other networks"),
+    ("Katıl", "Join"),
+    ("Ağ bulunamadı", "No networks found"),
+    ("Ana ses", "Master volume"),
+    ("Ağlar aranıyor", "Searching for networks"),
 ];
 

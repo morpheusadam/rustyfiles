@@ -118,6 +118,7 @@ pub mod runfind;
 pub mod settingscat;
 pub mod shell;
 pub mod shellfolder;
+pub mod ccsys;
 pub mod sysstatus;
 pub mod shortcut;
 pub mod internet_shortcut;
