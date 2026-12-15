@@ -62,6 +62,7 @@ pub mod hotkey;
 pub mod hash;
 pub mod indexer;
 pub mod inputlang;
+pub mod topbar;
 pub mod known;
 pub mod libraries;
 pub mod ftp;
