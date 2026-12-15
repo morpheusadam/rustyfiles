@@ -26,10 +26,16 @@ pub enum Widget {
     Desktops,
     Media,
     Volume,
+    Wifi,
+    Bluetooth,
+    /// The program in front.
+    FocusApp,
+    /// The user button with its small power menu.
+    User,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 15] = [
+    pub const ALL: [Widget; 19] = [
         Widget::Launchers,
         Widget::Clock,
         Widget::Cpu,
@@ -45,6 +51,10 @@ impl Widget {
         Widget::Desktops,
         Widget::Media,
         Widget::Volume,
+        Widget::Wifi,
+        Widget::Bluetooth,
+        Widget::FocusApp,
+        Widget::User,
     ];
 
     /// Writes this reading's place into the settings (the edit mode of the bar saves with it).
@@ -65,6 +75,10 @@ impl Widget {
             Widget::Desktops => s.topbar_w_desktops = v,
             Widget::Media => s.topbar_w_media = v,
             Widget::Volume => s.topbar_w_volume = v,
+            Widget::Wifi => s.topbar_w_wifi = v,
+            Widget::Bluetooth => s.topbar_w_bluetooth = v,
+            Widget::FocusApp => s.topbar_w_app = v,
+            Widget::User => s.topbar_w_user = v,
         }
     }
 
@@ -85,6 +99,10 @@ impl Widget {
             Widget::Desktops => s.topbar_w_desktops,
             Widget::Media => s.topbar_w_media,
             Widget::Volume => s.topbar_w_volume,
+            Widget::Wifi => s.topbar_w_wifi,
+            Widget::Bluetooth => s.topbar_w_bluetooth,
+            Widget::FocusApp => s.topbar_w_app,
+            Widget::User => s.topbar_w_user,
         }
     }
 }

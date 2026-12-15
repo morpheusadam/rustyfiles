@@ -14,6 +14,7 @@ mod extra;
 mod jalali;
 mod prefs;
 mod template;
+mod sys;
 mod view;
 
 pub(crate) use prefs::{font_choices, height_choices, slot_choices, template_choices};
@@ -239,6 +240,17 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             // (asked only while shown: the readers sleep otherwise)
             let media = cfg.plan.has(prefs::Widget::Media).then(rf_win::topbar_media::now).flatten();
             let volume = cfg.plan.has(prefs::Widget::Volume).then(rf_win::topbar_audio::now).flatten();
+            // the system widgets read on their own threads, and only for the widgets that are on the bar
+            let wanted = [&cfg.plan.left, &cfg.plan.middle, &cfg.plan.right].into_iter().flatten().fold(0u32, |m, w| {
+                m | match w {
+                    prefs::Widget::Wifi => rf_win::topbar_sys::WIFI,
+                    prefs::Widget::Bluetooth => rf_win::topbar_sys::BLUETOOTH,
+                    prefs::Widget::FocusApp => rf_win::topbar_sys::APP,
+                    _ => 0,
+                }
+            });
+            rf_win::topbar_sys::want(wanted);
+            let sys = rf_win::topbar_sys::snapshot();
             let cfg_now = cfg.clone();
             let alive = cx.update(|cx| {
                 handle
@@ -251,10 +263,11 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                             && bar.date == date
                             && bar.media == media
                             && bar.volume == volume
+                            && bar.sys == sys
                             && bar.cfg == cfg_now;
                         if !same {
                             let (edit, menu) = (bar.edit.take(), bar.menu);
-                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date, media, volume, edit, menu };
+                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date, media, volume, sys, edit, menu };
                             cx.notify();
                         }
                     })

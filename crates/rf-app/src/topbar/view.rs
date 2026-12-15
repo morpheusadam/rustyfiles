@@ -29,6 +29,7 @@ pub struct TopBar {
     /// The now-playing and volume widgets' latest readings (the tick compares them; they draw from the readers' own picture).
     pub media: Option<rf_win::topbar_media::Now>,
     pub volume: Option<rf_win::topbar_audio::Volume>,
+    pub sys: rf_win::topbar_sys::Snapshot,
 }
 
 /// Set when edit mode wrote the settings; the bar's timer then reads them again.
@@ -382,6 +383,7 @@ impl TopBar {
             }),
             Widget::Media => self.media_widget()?,
             Widget::Volume => self.volume_widget()?,
+            Widget::Wifi | Widget::Bluetooth | Widget::FocusApp | Widget::User => self.sys_widget(w)?,
             Widget::Battery => {
                 let (pct, charging) = self.battery?;
                 let rgb = if charging {
