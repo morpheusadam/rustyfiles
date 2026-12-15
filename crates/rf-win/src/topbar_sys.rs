@@ -189,7 +189,15 @@ fn name_of_exe(path: &Path, cache: &mut std::collections::HashMap<PathBuf, Strin
     name
 }
 
-/// The name of the program with the keyboard focus. `None`: keep what was shown (the window is the bar or the dock themselves, or
+/// Whether a window of this program is the bar, the dock or one of their popups (borderless pop-ups, tool windows) rather than the
+/// file manager, which is an ordinary captioned window.
+fn is_own_chrome(style: u32, ex_style: u32) -> bool {
+    const WS_CAPTION: u32 = 0x00C0_0000;
+    const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+    ex_style & WS_EX_TOOLWINDOW != 0 || style & WS_CAPTION != WS_CAPTION
+}
+
+/// The name of the program with the keyboard focus. `None`: keep what was shown (the window is the bar, the dock or a popup of theirs, or
 /// Windows is between two windows); `Some("")`: the desktop or the taskbar, nothing to show.
 fn foreground_app(me: Option<&Path>, cache: &mut std::collections::HashMap<PathBuf, String>) -> Option<String> {
     use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
@@ -209,9 +217,13 @@ fn foreground_app(me: Option<&Path>, cache: &mut std::collections::HashMap<PathB
         return None;
     }
     let exe = crate::switcher::source::exe_of(pid)?;
-    // the bar, the dock and the file manager are all this one program
+    // the bar, the dock, their popups and the file manager are all this one program: only the first three are skipped, the file
+    // manager is an ordinary window and shows as "Rufy"
     if me.is_some_and(|m| m.to_string_lossy().eq_ignore_ascii_case(&exe.to_string_lossy())) {
-        return None;
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, GWL_STYLE};
+        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+        let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+        return if is_own_chrome(style, ex_style) { None } else { Some(String::from("Rufy")) };
     }
     let file = exe.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
     let name = if file == "applicationframehost.exe" {
@@ -349,6 +361,13 @@ mod tests {
         let cut = short(&long, 30);
         assert_eq!(cut.chars().count(), 30);
         assert!(cut.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn own_popups_are_skipped_but_the_file_manager_is_not() {
+        assert!(is_own_chrome(0x8000_0000, 0x0000_0080), "a tool window");
+        assert!(is_own_chrome(0x9000_0000, 0), "a borderless pop-up");
+        assert!(!is_own_chrome(0x14CF_0000, 0), "an overlapped window with a caption");
     }
 
     #[test]
