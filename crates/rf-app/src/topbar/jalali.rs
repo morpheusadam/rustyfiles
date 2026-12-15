@@ -20,7 +20,13 @@ pub fn from_gregorian(gy: i32, gm: u32, gd: u32) -> (i32, u32, u32) {
 }
 
 /// "Doshanbe 24 Azar 1405".
+#[cfg(test)]
 pub fn text(date: chrono::NaiveDate) -> String {
+    date_text(date, true)
+}
+
+/// "Doshanbe 24 Azar 1405", or "24 Azar 1405" without the weekday.
+pub fn date_text(date: chrono::NaiveDate, weekday: bool) -> String {
     use chrono::{Datelike, Weekday};
     let day = match date.weekday() {
         Weekday::Sat => "Shanbe",
@@ -32,7 +38,8 @@ pub fn text(date: chrono::NaiveDate) -> String {
         Weekday::Fri => "Jomeh",
     };
     let (y, m, d) = from_gregorian(date.year(), date.month(), date.day());
-    format!("{day} {d} {} {y}", MONTHS[(m - 1) as usize])
+    let date = format!("{d} {} {y}", MONTHS[(m - 1) as usize]);
+    if weekday { format!("{day} {date}") } else { date }
 }
 
 #[cfg(test)]
