@@ -114,6 +114,7 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
     let clicked = monitor.and_then(|m| rf_win::dock::monitors::displays().into_iter().map(|d| d.info).find(|i| i.handle == m));
     let Some(mon) = clicked.or_else(rf_win::dock::primary_monitor) else { return };
     let scale = mon.scale();
+    let fresh = host_g(cx).win.is_none();
     let (win, hwnd) = match host_g(cx).win {
         Some(w) => (w, host_g(cx).hwnd),
         None => {
@@ -140,6 +141,17 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
                 window.focus(&p.focus, cx);
             });
         });
+        if fresh {
+            // The very first show: the toolkit settles the new window at its creation rectangle (top left) a moment after
+            // it is shown, which used to leave the first opening there. Placed again until it stays where it belongs.
+            for ms in [40u64, 90, 160, 300] {
+                cx.background_executor().timer(Duration::from_millis(ms)).await;
+                if !cx.update(|cx| host_g(cx).open).unwrap_or(false) {
+                    break;
+                }
+                rf_win::dock::panel::show_at(hwnd, rect);
+            }
+        }
     })
     .detach();
 }
