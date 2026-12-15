@@ -189,7 +189,8 @@ pub fn cat_of(sub: Sub) -> Cat {
 
 /// A category's sub-pages that are ready, in order.
 pub fn subs(cat: Cat) -> Vec<&'static SubInfo> {
-    SUBS.iter().filter(|i| i.cat == cat && i.ready).collect()
+    // (the top bar is an add-on: its page is there while it is on)
+    SUBS.iter().filter(|i| i.cat == cat && i.ready && (i.sub != Sub::TopBar || crate::settings::topbar_on())).collect()
 }
 
 /// Where Settings stands: a category, and in it a sub-page or (`None`) the category's list of cards.

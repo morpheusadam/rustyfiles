@@ -1222,6 +1222,25 @@ fn themes_section(p: &Palette, cols: usize, cx: &mut App) -> Vec<AnyElement> {
     out
 }
 
+/// The top bar's card: built in (nothing to install), a switch that starts and stops it, and a link to its settings while it is on.
+fn topbar_card(p: &Palette, cx: &mut App) -> AnyElement {
+    let on = cx.global::<crate::settings::Settings>().topbar;
+    let mut controls = h_flex().gap_3().items_center().child(pill(p, None, t!("Yerleşik"), false));
+    if on {
+        controls = controls.child(action("topbar-card-settings", p, t!("Ayarlar"), false, |_, cx| {
+            crate::settings_view::open_place(crate::settings_nav::Place::sub(crate::settings_nav::Sub::TopBar), cx);
+        }));
+    }
+    controls = controls.child(crate::settings_view::switch("topbar-card-switch", p, on, move |_, cx| crate::settings::update(cx, |s| s.topbar = !on)));
+    card(
+        p,
+        L::Layers,
+        t!("Üst çubuk"),
+        Some(t!("Ekranın üstüne ince bir çubuk koyar: solda kendi başlatma düğmeleriniz (topbar.json), ortada saat ve tarih, sağda işlemci, bellek, ağ hızı, klavye düzeni ve pil. Ekranda bir görev çubuğu gibi yer ayırır.")),
+        controls.into_any_element(),
+    )
+}
+
 pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     // Settings' search reads every page: the installed add-ons' settings are found by name, the list from the web or not
     if crate::settings_view::collecting() {
@@ -1245,6 +1264,8 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             .child(div().max_w(px(640.)).text_sm().text_color(p.text_secondary).child(t!("Eklentiler rustyfiles'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, rustyfiles'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır.")))
             .into_any_element(),
     ];
+    // the top bar is built in, not downloaded: its card is here whatever the list says (switch, and its page while it is on)
+    out.push(topbar_card(p, cx));
     let st = state(cx);
     let manifest = match &st.manifest {
         None => {
