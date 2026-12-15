@@ -1,0 +1,224 @@
+//! What the Control Center shows and where, as plain data: the saved list (`Settings::cc_layout`, `t:<tile>` and `w:<widget>` in order),
+//! the edit operations on it and the arithmetic of the panel's size. No window, no GPUI: the panel asks this module and it is tested here.
+//!
+//! The panel's size is worked out from the layout (not measured from what was drawn) because the window is made the size of its
+//! content before it is shown, and a window that had to be resized after it appeared would jump.
+
+use super::cc_widgets::Size;
+
+/// The tiles a new user sees, in order. Everything else is added from the sheet.
+pub const DEFAULT_TILES: [&str; 5] = ["wifi", "bluetooth", "airplane", "dnd", "location"];
+
+/// Tiles in a row.
+pub const TILE_COLS: usize = 4;
+/// Width of the content (inside the padding), logical px: the same in every theme, so the widgets' cells keep their size.
+pub const INNER_W: f32 = 310.0;
+/// Height of the power row and of the footer of the edit mode.
+pub const POWER_H: f32 = 44.0;
+pub const FOOTER_H: f32 = 36.0;
+pub const HINT_H: f32 = 30.0;
+
+/// The saved list split into tiles and widgets (each in saved order, no repeats). Nothing saved: the default tiles and no widget.
+pub fn split(saved: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut tiles: Vec<String> = Vec::new();
+    let mut widgets: Vec<String> = Vec::new();
+    for s in saved {
+        if let Some(id) = s.strip_prefix("t:") {
+            if !id.is_empty() && !tiles.iter().any(|t| t == id) {
+                tiles.push(id.to_string());
+            }
+        } else if let Some(id) = s.strip_prefix("w:") {
+            if !id.is_empty() && !widgets.iter().any(|w| w == id) {
+                widgets.push(id.to_string());
+            }
+        }
+    }
+    if saved.is_empty() {
+        tiles = DEFAULT_TILES.iter().map(|s| s.to_string()).collect();
+    }
+    (tiles, widgets)
+}
+
+/// The list to save.
+pub fn join(tiles: &[String], widgets: &[String]) -> Vec<String> {
+    tiles.iter().map(|t| format!("t:{t}")).chain(widgets.iter().map(|w| format!("w:{w}"))).collect()
+}
+
+/// Moves `from` to where `onto` is (the dragged one takes the dropped-on one's place). No change when either is not in the list.
+pub fn reorder(list: &mut Vec<String>, from: &str, onto: &str) {
+    let (Some(a), Some(b)) = (list.iter().position(|x| x == from), list.iter().position(|x| x == onto)) else { return };
+    if a == b {
+        return;
+    }
+    let item = list.remove(a);
+    list.insert(b, item);
+}
+
+pub fn remove(list: &mut Vec<String>, id: &str) {
+    list.retain(|x| x != id);
+}
+
+/// Adds `id` last (no repeat).
+pub fn add(list: &mut Vec<String>, id: &str) {
+    if !list.iter().any(|x| x == id) {
+        list.push(id.to_string());
+    }
+}
+
+/// The ids of `all` that are not in `shown`, in the order of `all`: what the Add sheet offers.
+pub fn remaining<'a>(all: impl Iterator<Item = &'a str>, shown: &[String]) -> Vec<&'a str> {
+    all.filter(|id| !shown.iter().any(|s| s == id)).collect()
+}
+
+/// Which widgets go in which row of the two-column grid: each in turn on the row until the columns are used up.
+pub fn pack(sizes: &[Size]) -> Vec<Vec<usize>> {
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    let mut used = 0u8;
+    for (i, s) in sizes.iter().enumerate() {
+        let cols = s.cells().0;
+        if rows.is_empty() || used + cols > 2 {
+            rows.push(Vec::new());
+            used = 0;
+        }
+        if let Some(r) = rows.last_mut() {
+            r.push(i);
+        }
+        used += cols;
+    }
+    rows
+}
+
+/// The grid cell (a widget's Small size) for a gap.
+pub fn cell(gap: f32) -> f32 {
+    (INNER_W - gap) / 2.0
+}
+
+/// The size of a tile for a gap.
+pub fn tile(gap: f32) -> f32 {
+    (INNER_W - gap * (TILE_COLS as f32 - 1.0)) / TILE_COLS as f32
+}
+
+/// Height of one row of the widgets' grid: as tall as its tallest widget.
+pub fn row_height(sizes: &[Size], row: &[usize], gap: f32) -> f32 {
+    let rows = row.iter().map(|&i| sizes[i].cells().1).max().unwrap_or(1) as f32;
+    rows * cell(gap) + (rows - 1.0) * gap
+}
+
+/// Everything the height of the panel is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plan {
+    pub pad: f32,
+    pub gap: f32,
+    pub tiles: usize,
+    /// Height of the sliders' slot (0: nothing there).
+    pub sliders: f32,
+    pub editing: bool,
+    pub hint: bool,
+}
+
+/// The panel's width and height in logical px.
+pub fn panel_size(p: Plan, sizes: &[Size]) -> (f32, f32) {
+    let rows = p.tiles.div_ceil(TILE_COLS);
+    let tile_h = tile(p.gap);
+    let mut h = p.pad;
+    if rows > 0 {
+        h += rows as f32 * tile_h + (rows as f32 - 1.0) * p.gap + p.gap;
+    }
+    if p.sliders > 0.0 {
+        h += p.sliders + p.gap;
+    }
+    for row in pack(sizes) {
+        h += row_height(sizes, &row, p.gap) + p.gap;
+    }
+    h += POWER_H;
+    if p.editing {
+        h += p.gap + FOOTER_H;
+    }
+    if p.hint && !p.editing {
+        h += p.gap + HINT_H;
+    }
+    (INNER_W + p.pad * 2.0, h + p.pad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn nothing_saved_is_the_default_tiles_and_no_widget() {
+        let (t, w) = split(&[]);
+        assert_eq!(t, s(&DEFAULT_TILES));
+        assert!(w.is_empty());
+    }
+
+    #[test]
+    fn a_saved_list_round_trips_and_drops_repeats_and_junk() {
+        let saved = s(&["t:dnd", "w:clock", "t:wifi", "t:dnd", "x:what", "w:"]);
+        let (t, w) = split(&saved);
+        assert_eq!(t, s(&["dnd", "wifi"]));
+        assert_eq!(w, s(&["clock"]));
+        assert_eq!(join(&t, &w), s(&["t:dnd", "t:wifi", "w:clock"]));
+        // a user who removed every tile keeps none (the list is not empty, so it is not the default)
+        let (t, w) = split(&s(&["w:clock"]));
+        assert!(t.is_empty());
+        assert_eq!(w, s(&["clock"]));
+    }
+
+    #[test]
+    fn a_dragged_item_takes_the_place_of_the_one_it_is_dropped_on() {
+        let mut l = s(&["a", "b", "c", "d"]);
+        reorder(&mut l, "a", "c");
+        assert_eq!(l, s(&["b", "c", "a", "d"]));
+        reorder(&mut l, "d", "b");
+        assert_eq!(l, s(&["d", "b", "c", "a"]));
+        reorder(&mut l, "zzz", "b");
+        reorder(&mut l, "b", "b");
+        assert_eq!(l, s(&["d", "b", "c", "a"]));
+    }
+
+    #[test]
+    fn add_and_remove_keep_the_list_free_of_repeats() {
+        let mut l = s(&["a"]);
+        add(&mut l, "b");
+        add(&mut l, "b");
+        assert_eq!(l, s(&["a", "b"]));
+        remove(&mut l, "a");
+        assert_eq!(l, s(&["b"]));
+        assert_eq!(remaining(["a", "b", "c"].into_iter(), &l), vec!["a", "c"]);
+    }
+
+    #[test]
+    fn widgets_fill_two_columns_a_row_at_a_time() {
+        use Size::*;
+        assert_eq!(pack(&[Small, Small, Wide, Small, Medium, Small]), vec![vec![0, 1], vec![2], vec![3, 4], vec![5]]);
+        assert!(pack(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_row_is_as_tall_as_its_tallest_widget() {
+        use Size::*;
+        let sizes = [Small, Medium];
+        let g = 10.0;
+        assert_eq!(row_height(&sizes, &[0], g), cell(g));
+        assert_eq!(row_height(&sizes, &[0, 1], g), 2.0 * cell(g) + g);
+    }
+
+    #[test]
+    fn the_panel_grows_with_what_is_in_it() {
+        let base = Plan { pad: 12.0, gap: 10.0, tiles: 5, sliders: 0.0, editing: false, hint: false };
+        let (w, h0) = panel_size(base, &[]);
+        assert_eq!(w, INNER_W + 24.0);
+        let (_, h1) = panel_size(Plan { tiles: 9, ..base }, &[]);
+        assert!(h1 > h0, "a third row of tiles makes it taller");
+        let (_, h2) = panel_size(base, &[Size::Wide]);
+        assert!(h2 > h0);
+        let (_, h3) = panel_size(Plan { editing: true, ..base }, &[]);
+        assert!(h3 > h0);
+        let (_, h4) = panel_size(Plan { hint: true, ..base }, &[]);
+        assert!(h4 > h0);
+    }
+}
