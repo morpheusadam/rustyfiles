@@ -9,6 +9,8 @@
 //!
 //! The pipe takes one word per line: `ping`, `reload` (read the file again now), `stop`.
 
+#[allow(dead_code)]
+mod cc_widgets;
 mod config;
 mod jalali;
 mod prefs;
