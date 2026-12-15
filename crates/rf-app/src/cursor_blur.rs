@@ -40,6 +40,10 @@ pub static MAIN_OWNER: AtomicBool = AtomicBool::new(false);
 
 /// Whether this process owns the helper, for these settings.
 fn owner(s: &Settings) -> bool {
+    // (the top bar process shows no pointer effects: the dock process or the main app owns the helper)
+    if crate::topbar::is_process() {
+        return false;
+    }
     if crate::background::DOCK_PROCESS.load(Ordering::Relaxed) {
         // (the shell's own Dock runs with its switch on whatever the file says: dock::parts::hold_on_as_shell)
         return s.dock_enabled || std::env::var_os(rf_win::shellhost::ready::VAR).is_some();

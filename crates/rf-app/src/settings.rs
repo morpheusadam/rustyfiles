@@ -1784,6 +1784,8 @@ pub struct Settings {
     /// The Start panel grows out of the left island: the island's glass widens upwards into the panel and shrinks back into the island
     /// when it closes (`dock/grow_host.rs`). On by default; off: the panel opens above the island as a window of its own, as it always did.
     pub dock_start_grow: bool,
+    /// The top bar (`topbar/`, `rustyfiles --topbar`): launcher buttons, clock and the machine's readings along the top of the screen. Off by default.
+    pub topbar: bool,
     /// How big the whole dock is (small / medium / large / extra large; medium is the dock as it always was).
     pub dock_size: crate::dock::size_pref::DockSizePref,
     /// A dock on every monitor, not only the primary one (on by default; the dock itself is opt-in). The other
@@ -2304,6 +2306,7 @@ impl Default for Settings {
             dock_start_recommended: true,
             // on: the Start panel grows out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
+            topbar: false,
             dock_size: Default::default(),
             dock_all_monitors: true,
             dock_apps_where: DockAppsWhere::All,

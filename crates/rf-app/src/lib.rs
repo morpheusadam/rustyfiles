@@ -40,6 +40,7 @@ mod nav_anim;
 mod disk_dupes;
 mod disk_usage;
 pub mod dock;
+mod topbar;
 mod desktop_page;
 mod dock_page;
 mod fluent_menu;
@@ -982,7 +983,9 @@ pub fn main() {
     let hd_follow = std::env::args().nth(1).and_then(|a| a.strip_prefix("--hd-follow=").map(str::to_string));
     // `--dock`: the dock (see dock/), a process of its own that lives beside the main rustyfiles. `--shell` is the same process under
     // its new name, the shell host (see shell/): the one with the desktop cover, the shell mode and the probe.
-    let dock = shell::is_host_arg(std::env::args().nth(1).as_deref());
+    // `--topbar`: the top bar (see topbar/), a process of its own that runs like the dock process
+    let topbar = topbar::is_process();
+    let dock = shell::is_host_arg(std::env::args().nth(1).as_deref()) || topbar;
     // `--snip`: our own screen snip and nothing else (see snip/): no window of the app, no forwarding to a running copy
     let snip_only = snip::is_arg(std::env::args().nth(1).as_deref());
     // `--no-window`: the main app with no window, started by the dock so that its search has the file index (see search_pipe)
@@ -996,7 +999,9 @@ pub fn main() {
         // before the settings are loaded: the dock owns no tray icon, no name index and no hotkey
         background::DOCK_PROCESS.store(true, std::sync::atomic::Ordering::Relaxed);
         // which mode it runs in: found by looking at the shell window (read-only); only logged for now
-        shell::note_host_start(&std::env::args().skip(1).collect::<Vec<_>>());
+        if !topbar {
+            shell::note_host_start(&std::env::args().skip(1).collect::<Vec<_>>());
+        }
     }
     let arg = std::env::args().nth(1).map(|a| a.trim().trim_matches('"').to_string()).filter(|a| !a.is_empty());
     let arg = arg.filter(|_| !open_look_settings && pick.is_none() && !bar_preview && !quick_search && !dock && !no_window && !background_start && !snip_only);
@@ -1222,7 +1227,7 @@ pub fn main() {
     let multi = std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_some() || bar_preview || dock || snip_only;
     // the dock is a single instance of its own group: a second `--dock` greets the first and ends; the guard lives to the end
     let dock_instance = if dock {
-        match dock::acquire() {
+        match if topbar { topbar::acquire() } else { dock::acquire() } {
             Some(held) => Some(held),
             None => {
                 // (this used to end the process without a word)
@@ -1400,6 +1405,7 @@ pub fn main() {
             }
             None if bar_preview => taskbar_preview::open(cx),
             // the dock: three islands, no main window
+            None if topbar => topbar::run(dock_messages.take(), cx),
             None if dock => dock::run(dock_messages.take(), cx),
             // the screen snip alone: it ends by itself when it is over
             None if snip_only => snip::run_standalone(cx),

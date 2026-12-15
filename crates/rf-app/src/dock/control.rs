@@ -312,6 +312,7 @@ fn wait_until_running(started: Option<Instant>) -> bool {
 /// spawn, at most a few seconds when a dock that was just started has to be stopped again): call it off the UI thread.
 /// Does nothing in a side process (DirectLook, the dock itself) or when `RUSTYFILES_NO_DOCK` is set.
 pub fn sync_process(s: &Settings) {
+    crate::topbar::sync(s);
     // (nor an Open / Save window another program opened: a helper of a few seconds starts and stops no dock, issue 1459)
     if crate::background::side_process() || disabled_by_environment() || std::env::args().nth(1).as_deref() == Some("--pick") {
         return;
@@ -543,6 +544,7 @@ pub fn tell_main_app(s: &Settings) {
 
 /// At the start of the main rustyfiles: starts the dock when the setting is on (off the UI thread).
 pub fn start_if_wanted(s: &Settings) {
+    crate::topbar::start_if_wanted(s);
     if !s.dock_enabled || crate::background::side_process() || disabled_by_environment() {
         return;
     }
