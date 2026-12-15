@@ -5,6 +5,7 @@
 pub mod accent;
 pub mod activate;
 pub mod appvolume;
+pub mod assistant_os;
 pub mod tr;
 pub mod apppkg;
 pub mod apps;
