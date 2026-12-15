@@ -225,11 +225,7 @@ impl Tile {
                 None
             }
             Act::Provider(id) => {
-                use rf_win::tiles::providers as pv;
-                let r = if pv::is_installed(id) { pv::launch(id) } else { pv::install(id) };
-                if let Err(e) = r {
-                    log::warn!("control centre: {id}: {e:#}");
-                }
+                super::app_links::launch_or_hint(id);
                 None
             }
         }

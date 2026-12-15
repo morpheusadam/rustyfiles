@@ -94,6 +94,26 @@ pub fn page(p: &Palette, _cx: &mut App) -> Vec<AnyElement> {
             }),
         ));
     }
+    if has_key {
+        out.push(card(
+            p,
+            L::MessageSquare,
+            t!("Anahtarı dene"),
+            Some(t!("Kısa bir istek gönderir; sonucu gösterir (birkaç saniye sürebilir).")),
+            button("assistant-key-test", p, t!("Dene"), move |window, cx| {
+                // (one short request, only now: no connection is kept)
+                let c = Config::load();
+                let msg = match c.key() {
+                    None => t!("API anahtarı yok.").to_string(),
+                    Some(key) => match super::provider::ask(&c, &key, &[super::provider::Turn::User("Reply with: ok".into())], &[]) {
+                        Ok(_) => t!("Çalışıyor: anahtar kabul edildi.").to_string(),
+                        Err(e) => format!("{} {e}", t!("Hata:")),
+                    },
+                };
+                show(t!("Anahtarı dene"), Some(msg), None, vec![Button::cancel()], window, cx)
+            }),
+        ));
+    }
     let model = c.model().to_string();
     out.push(card(
         p,

@@ -40,6 +40,7 @@ pub fn declarations() -> Vec<Decl> {
         Decl { name: "set_mute", description: "Mute or unmute the speakers.", schema: r#"{"type":"object","properties":{"muted":{"type":"boolean"}},"required":["muted"]}"#.into() },
         Decl { name: "set_brightness", description: "Set the screen brightness of the main monitor.", schema: r#"{"type":"object","properties":{"percent":{"type":"integer","description":"0 to 100."}},"required":["percent"]}"#.into() },
         Decl { name: "open_settings_page", description: "Open a Windows Settings page by its ms-settings: address, for example ms-settings:display or ms-settings:network-wifi.", schema: r#"{"type":"object","properties":{"uri":{"type":"string","description":"An address that starts with ms-settings:"}},"required":["uri"]}"#.into() },
+        Decl { name: "set_wifi", description: "Turn the Wi-Fi radio on or off.", schema: r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true = Wi-Fi on."}},"required":["on"]}"#.into() },
         Decl { name: "set_do_not_disturb", description: "Turn Windows notification banners off (do not disturb on) or back on.", schema: r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true = do not disturb."}},"required":["on"]}"#.into() },
         Decl { name: "set_taskbar_autohide", description: "Turn the Windows taskbar auto-hide on or off.", schema: r#"{"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}"#.into() },
     ]
@@ -61,6 +62,7 @@ pub enum Action {
     Brightness(u8),
     OpenPage(String),
     Dnd(bool),
+    Wifi(bool),
     Autohide(bool),
 }
 
@@ -92,6 +94,7 @@ impl Action {
             Action::Mute(m) => format!("Speakers: {}", if *m { "mute" } else { "unmute" }),
             Action::Brightness(p) => format!("Brightness: {p}%"),
             Action::OpenPage(u) => format!("Open {u}"),
+            Action::Wifi(on) => format!("Wi-Fi: {}", if *on { "on" } else { "off" }),
             Action::Dnd(on) => format!("Do not disturb: {}", if *on { "on" } else { "off" }),
             Action::Autohide(on) => format!("Taskbar auto-hide: {}", if *on { "on" } else { "off" }),
         }
@@ -226,6 +229,7 @@ pub fn validate(name: &str, args: &Value) -> Result<Action, String> {
             }
             Ok(Action::OpenPage(uri.into()))
         }
+        "set_wifi" => Ok(Action::Wifi(flag(args, "on")?)),
         "set_do_not_disturb" => Ok(Action::Dnd(flag(args, "on")?)),
         "set_taskbar_autohide" => Ok(Action::Autohide(flag(args, "on")?)),
         other => Err(format!("unknown function '{other}'")),
@@ -275,6 +279,10 @@ pub fn run(action: &Action) -> String {
         }
         Action::Brightness(p) => set_brightness(*p),
         Action::OpenPage(u) => ok(rf_win::assistant_os::open_settings_page(u)),
+        Action::Wifi(on) => match rf_win::sysstatus::radio::set_blocking(rf_win::sysstatus::radio::Kind::WiFi, *on) {
+            Ok(()) => "done".into(),
+            Err(e) => format!("failed: {e}"),
+        },
         Action::Dnd(on) => ok(rf_win::assistant_os::set_dnd(*on)),
         Action::Autohide(on) => ok(rf_win::taskbar_autohide::set(*on)),
     }
@@ -404,6 +412,7 @@ mod tests {
         assert!(!Action::GetSystemState.needs_confirm());
         assert!(Action::Volume(10).needs_confirm());
         assert!(Action::Dnd(true).needs_confirm());
+        assert!(Action::Wifi(false).needs_confirm());
     }
 
     #[test]

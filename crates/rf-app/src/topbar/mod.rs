@@ -10,6 +10,7 @@
 //! The pipe takes one word per line: `ping`, `reload` (read the file again now), `stop`.
 
 #[allow(dead_code)]
+mod app_links;
 mod cc_layout;
 mod cc_panel;
 mod cc_panels;

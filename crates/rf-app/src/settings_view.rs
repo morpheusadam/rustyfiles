@@ -526,7 +526,11 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
         Page::Look => look(p, s, cx),
         Page::Ferry => crate::ferry::page(p, s, cx),
         Page::Search => quick_search_cards(p, s, cx),
-        Page::Addons => crate::addons_page::page(p, cx),
+        Page::Addons => {
+            let mut v = crate::addons_page::page(p, cx);
+            v.extend(crate::assistant::page::page(p, cx));
+            v
+        }
         // the developer tools are a part of Gelişmiş (they had a page of their own)
         Page::Advanced => {
             let mut v = advanced(p, s, cx);

@@ -108,6 +108,7 @@ mod program_launch;
 mod properties_view;
 mod quick_commands;
 mod quick_jump;
+mod assistant;
 mod quick_search;
 mod quicklook;
 mod run_mode;
@@ -847,6 +848,11 @@ pub fn main() {
     if std::env::args().nth(1).as_deref() == Some(rf_win::desktop::shared_delete::ARG) {
         let rest: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(rf_win::desktop::shared_delete::helper_main(&rest));
+    }
+    // `--assistant`: the chat assistant window, a process of its own (see assistant/); before everything else, so RAM is freed when it closes
+    if std::env::args().nth(1).as_deref() == Some(assistant::ARG) {
+        assistant::run();
+        return;
     }
     start_mark("main");
     shell::timing::mark("main");

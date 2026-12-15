@@ -26,8 +26,8 @@ impl Provider {
     /// The Credential Manager entry of this service's key.
     pub fn target(self) -> &'static str {
         match self {
-            Provider::Gemini => "rustyfiles-assistant/gemini",
-            Provider::OpenAi => "rustyfiles-assistant/openai",
+            Provider::Gemini => "Rufy/assistant/gemini",
+            Provider::OpenAi => "Rufy/assistant/openai",
         }
     }
 }
