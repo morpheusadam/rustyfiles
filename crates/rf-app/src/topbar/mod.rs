@@ -12,6 +12,7 @@
 mod config;
 mod jalali;
 mod prefs;
+mod sys;
 mod view;
 
 pub(crate) use prefs::{font_choices, height_choices, slot_choices};
@@ -233,6 +234,17 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             let layout = rf_win::topbar::layout_code();
             let battery = rf_win::topbar::battery();
             let (time, date) = cfg.clock.lines();
+            // the system widgets read on their own threads, and only for the widgets that are on the bar
+            let wanted = [&cfg.plan.left, &cfg.plan.middle, &cfg.plan.right].into_iter().flatten().fold(0u32, |m, w| {
+                m | match w {
+                    prefs::Widget::Wifi => rf_win::topbar_sys::WIFI,
+                    prefs::Widget::Bluetooth => rf_win::topbar_sys::BLUETOOTH,
+                    prefs::Widget::FocusApp => rf_win::topbar_sys::APP,
+                    _ => 0,
+                }
+            });
+            rf_win::topbar_sys::want(wanted);
+            let sys = rf_win::topbar_sys::snapshot();
             let cfg_now = cfg.clone();
             let alive = cx.update(|cx| {
                 handle
@@ -242,9 +254,10 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                             && bar.battery == battery
                             && bar.time == time
                             && bar.date == date
+                            && bar.sys == sys
                             && bar.cfg == cfg_now;
                         if !same {
-                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, time, date };
+                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, time, date, sys };
                             cx.notify();
                         }
                     })

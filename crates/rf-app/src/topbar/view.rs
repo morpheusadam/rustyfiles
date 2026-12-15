@@ -17,6 +17,7 @@ pub struct TopBar {
     pub battery: Option<(u8, bool)>,
     pub time: String,
     pub date: String,
+    pub sys: rf_win::topbar_sys::Snapshot,
 }
 
 /// "950B", "80K", "1.2M": a speed in bytes a second.
@@ -32,7 +33,7 @@ pub fn speed(b: u64) -> String {
 
 impl TopBar {
     /// The size of a button or a reading's slot: 28 px, or less on a bar too low for it.
-    fn hit(&self) -> f32 {
+    pub(super) fn hit(&self) -> f32 {
         (self.cfg.height - 2.0).min(28.0)
     }
 
@@ -139,6 +140,7 @@ impl TopBar {
             Widget::Power => self.system_button("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), || {
                 rf_win::dock::triggers::power_user_menu();
             }),
+            Widget::Wifi | Widget::Bluetooth | Widget::FocusApp | Widget::User => self.sys_widget(w)?,
             Widget::Battery => {
                 let (pct, charging) = self.battery?;
                 self.stat("topbar-battery", 56., format!("{}{pct}%", if charging { "+" } else { "" }), None)

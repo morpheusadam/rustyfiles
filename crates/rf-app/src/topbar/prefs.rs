@@ -21,10 +21,16 @@ pub enum Widget {
     Quick,
     Lock,
     Power,
+    Wifi,
+    Bluetooth,
+    /// The program in front.
+    FocusApp,
+    /// The user button with its small power menu.
+    User,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 11] = [
+    pub const ALL: [Widget; 15] = [
         Widget::Launchers,
         Widget::Clock,
         Widget::Cpu,
@@ -36,6 +42,10 @@ impl Widget {
         Widget::Quick,
         Widget::Lock,
         Widget::Power,
+        Widget::Wifi,
+        Widget::Bluetooth,
+        Widget::FocusApp,
+        Widget::User,
     ];
 
     fn slot(self, s: &Settings) -> u8 {
@@ -51,6 +61,10 @@ impl Widget {
             Widget::Quick => s.topbar_w_quick,
             Widget::Lock => s.topbar_w_lock,
             Widget::Power => s.topbar_w_power,
+            Widget::Wifi => s.topbar_w_wifi,
+            Widget::Bluetooth => s.topbar_w_bluetooth,
+            Widget::FocusApp => s.topbar_w_app,
+            Widget::User => s.topbar_w_user,
         }
     }
 }

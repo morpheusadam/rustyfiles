@@ -749,6 +749,46 @@ pub(crate) fn entries() -> Vec<Entry> {
             Control::Pick(|s| s.topbar_w_power, |s, v| s.topbar_w_power = v, crate::topbar::slot_choices),
         ),
         e(
+            "topbar-w-wifi",
+            "topbar_w_wifi",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: Wi-Fi"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_wifi, |s, v| s.topbar_w_wifi = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-bluetooth",
+            "topbar_w_bluetooth",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: Bluetooth"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_bluetooth, |s, v| s.topbar_w_bluetooth = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-app",
+            "topbar_w_app",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: açık uygulama"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_app, |s, v| s.topbar_w_app = v, crate::topbar::slot_choices),
+        ),
+        e(
+            "topbar-w-user",
+            "topbar_w_user",
+            General,
+            Needs::Nothing,
+            L::Layers,
+            t!("Üst çubuk: kullanıcı menüsü"),
+            Some(t!("Nerede görüneceğini seçin: kapalı, solda, ortada ya da sağda. Sayı, aynı taraftaki sırasıdır (1: kenara en yakın).")),
+            Control::Pick(|s| s.topbar_w_user, |s, v| s.topbar_w_user = v, crate::topbar::slot_choices),
+        ),
+        e(
             "topbar-height",
             "topbar_height",
             General,
@@ -1717,7 +1757,7 @@ mod tests {
         assert_eq!(secs, Section::ALL.to_vec(), "an empty section would be a heading with nothing under it");
         // the sections hold what the page promises
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow", "topbar", "topbar_w_launchers", "topbar_w_clock", "topbar_w_cpu", "topbar_w_ram", "topbar_w_net", "topbar_w_lang", "topbar_w_battery", "topbar_w_notify", "topbar_w_quick", "topbar_w_lock", "topbar_w_power", "topbar_height", "topbar_font", "topbar_clock24", "topbar_date_gregorian", "topbar_date_jalali", "topbar_date_weekday", "topbar_launchers"]);
+        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow", "topbar", "topbar_w_launchers", "topbar_w_clock", "topbar_w_cpu", "topbar_w_ram", "topbar_w_net", "topbar_w_lang", "topbar_w_battery", "topbar_w_notify", "topbar_w_quick", "topbar_w_lock", "topbar_w_power", "topbar_w_wifi", "topbar_w_bluetooth", "topbar_w_app", "topbar_w_user", "topbar_height", "topbar_font", "topbar_clock24", "topbar_date_gregorian", "topbar_date_jalali", "topbar_date_weekday", "topbar_launchers"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_icon", "dock_start_main_only", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_win_search", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hyperisland", "dock_hover_previews", "dock_preview_middle_close", "dock_app_menu", "dock_thin_when_maximized", "dock_keep_thin_on_hover", "dock_compact_when_thin", "dock_window_titles", "dock_apps_where", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_show_task_manager", "dock_running_divider", "dock_app_badges", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_volume_preview_sound", "dock_volume_mixer", "dock_own_calendar", "dock_calendar_url", "dock_own_notifications", "dock_battery_level", "dock_clock_seconds", "dock_language_hint"]);
