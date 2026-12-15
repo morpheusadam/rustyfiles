@@ -115,13 +115,14 @@ pub fn page(p: &Palette, _cx: &mut App) -> Vec<AnyElement> {
         ));
     }
     let model = c.model().to_string();
+    let model_c = model.clone();
     out.push(card(
         p,
         L::Cpu,
         t!("Model"),
         Some(&model),
         button("assistant-model", p, t!("Düzenle"), move |window, cx| {
-            let shown = model.clone();
+            let shown = model_c.clone();
             show(
                 t!("Model"),
                 None,
@@ -144,13 +145,14 @@ pub fn page(p: &Palette, _cx: &mut App) -> Vec<AnyElement> {
     ));
     if prov == Provider::OpenAi {
         let base = c.openai_base_url.clone();
+        let base_c = base.clone();
         out.push(card(
             p,
             L::Link,
             t!("Adres"),
             Some(&base),
             button("assistant-base", p, t!("Düzenle"), move |window, cx| {
-                let shown = base.clone();
+                let shown = base_c.clone();
                 show(
                     t!("Adres"),
                     Some(t!("https ile başlamalı (yerel adresler hariç).").to_string()),
