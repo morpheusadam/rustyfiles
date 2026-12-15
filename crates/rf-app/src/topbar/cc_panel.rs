@@ -146,7 +146,7 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
             // it is shown, which used to leave the first opening there. Placed again until it stays where it belongs.
             for ms in [40u64, 90, 160, 300] {
                 cx.background_executor().timer(Duration::from_millis(ms)).await;
-                if !cx.update(|cx| host_g(cx).open).unwrap_or(false) {
+                if !cx.update(|cx| host_g(cx).open) {
                     break;
                 }
                 rf_win::dock::panel::show_at(hwnd, rect);
