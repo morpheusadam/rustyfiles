@@ -4,7 +4,7 @@
 //! the opposite. Every other tile only DOES something (opens a page of Settings, sends a Windows shortcut, starts an app). Reading
 //! blocks (the radios answer in a moment), so the panel reads on a thread when it opens and never while drawing.
 //!
-//! Tiles that need an app (Telegram, WhatsApp, Camera, Phone Link) are recognised by the link scheme the app registers; the check
+//! Tiles that need an app (Telegram, WhatsApp, Camera, Phone Link) are found, started and installed by rf_win::tiles::providers; the check
 //! is one registry read, made when the Add sheet opens or the tile is pressed, never on a timer. A missing app turns the press into
 //! "install": its download page opens.
 
@@ -28,8 +28,14 @@ pub enum Act {
     RufySettings,
     /// `rustyfiles.exe --assistant`.
     Assistant,
-    /// An app by its link scheme: where the press goes, the scheme to look for and the page to install it from.
-    App { launch: &'static str, scheme: &'static str, install: &'static str },
+    /// An app or site by its id in `rf_win::tiles::providers` (it knows how to find, start and install it).
+    Provider(&'static str),
+    Flashlight,
+    /// Turns the main screen a quarter turn on each press.
+    Rotate,
+    Screenshot,
+    /// Reads the selected text aloud; pressed again it stops.
+    Speak,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,17 +65,25 @@ pub const ALL: &[Tile] = &[
     Tile { id: "cast", title: "Yansıt", glyph: "\u{EC15}", act: Act::Chord(&[], 0x4B) },
     Tile { id: "hotspot", title: "Mobil erişim noktası", glyph: "\u{E704}", act: Act::Page("ms-settings:network-mobilehotspot") },
     Tile { id: "record", title: "Ekran kaydı", glyph: "\u{E7C8}", act: Act::Chord(&[ALT], 0x52) },
-    Tile { id: "screenshot", title: "Ekran görüntüsü", glyph: "\u{E7C5}", act: Act::Chord(&[SHIFT], 0x53) },
+    Tile { id: "screenshot", title: "Ekran görüntüsü", glyph: "\u{E7C5}", act: Act::Screenshot },
     Tile { id: "gamemode", title: "Oyun modu", glyph: "\u{E7FC}", act: Act::Page("ms-settings:gaming-gamemode") },
     Tile { id: "powermode", title: "Güç modu", glyph: "\u{EC4A}", act: Act::PowerMode },
-    Tile { id: "speak", title: "Ekran okuyucu", glyph: "\u{E995}", act: Act::Chord(&[CTRL], 0x0D) },
+    Tile { id: "speak", title: "Ekran okuyucu", glyph: "\u{E995}", act: Act::Speak },
     Tile { id: "settings", title: "Rufy ayarları", glyph: "\u{E713}", act: Act::RufySettings },
-    Tile { id: "camera", title: "Kamera", glyph: "\u{E722}", act: Act::App { launch: "microsoft.windows.camera:", scheme: "microsoft.windows.camera", install: "ms-windows-store://pdp/?productid=9WZDNCRFJBBG" } },
-    Tile { id: "telegram", title: "Telegram", glyph: "\u{E724}", act: Act::App { launch: "tg:", scheme: "tg", install: "https://desktop.telegram.org/" } },
-    Tile { id: "whatsapp", title: "WhatsApp", glyph: "\u{E8BD}", act: Act::App { launch: "whatsapp:", scheme: "whatsapp", install: "https://www.whatsapp.com/download" } },
-    Tile { id: "phonelink", title: "Telefon Bağlantısı", glyph: "\u{E8EA}", act: Act::App { launch: "ms-phonelink:", scheme: "ms-phonelink", install: "ms-windows-store://pdp/?productid=9NMPJ99VJBWV" } },
-    Tile { id: "chatgpt", title: "ChatGPT'ye sor", glyph: "\u{E8BD}", act: Act::App { launch: "https://chatgpt.com/", scheme: "", install: "https://chatgpt.com/" } },
-    Tile { id: "deepseek", title: "DeepSeek'e sor", glyph: "\u{E8BD}", act: Act::App { launch: "https://chat.deepseek.com/", scheme: "", install: "https://chat.deepseek.com/" } },
+    Tile { id: "camera", title: "Kamera", glyph: "\u{E722}", act: Act::Provider("camera") },
+    Tile { id: "telegram", title: "Telegram", glyph: "\u{E724}", act: Act::Provider("telegram") },
+    Tile { id: "whatsapp", title: "WhatsApp", glyph: "\u{E8BD}", act: Act::Provider("whatsapp") },
+    Tile { id: "phonelink", title: "Telefon Bağlantısı", glyph: "\u{E8EA}", act: Act::Provider("phonelink") },
+    Tile { id: "chatgpt", title: "ChatGPT'ye sor", glyph: "\u{E8BD}", act: Act::Provider("chatgpt") },
+    Tile { id: "deepseek", title: "DeepSeek'e sor", glyph: "\u{E8BD}", act: Act::Provider("deepseek") },
+    Tile { id: "flashlight", title: "Fener", glyph: "\u{E706}", act: Act::Flashlight },
+    Tile { id: "rotate", title: "Ekranı döndür", glyph: "\u{E895}", act: Act::Rotate },
+    Tile { id: "v2rayn", title: "v2rayN", glyph: "\u{E774}", act: Act::Provider("v2rayn") },
+    Tile { id: "kdeconnect", title: "KDE Connect", glyph: "\u{E8EA}", act: Act::Provider("kdeconnect") },
+    Tile { id: "quickshare", title: "Yakındaki paylaşım", glyph: "\u{E72D}", act: Act::Provider("quickshare") },
+    Tile { id: "wallet", title: "Cüzdan", glyph: "\u{E8C7}", act: Act::Provider("wallet") },
+    Tile { id: "scan", title: "Tara", glyph: "\u{E8FE}", act: Act::Provider("scan") },
+    Tile { id: "legion", title: "Fan modu", glyph: "\u{E9CA}", act: Act::Provider("legion") },
     Tile { id: "assistant", title: "Asistan", glyph: "\u{E99A}", act: Act::Assistant },
 ];
 
@@ -80,7 +94,7 @@ pub fn get(id: &str) -> Option<&'static Tile> {
 impl Tile {
     /// Has an on or off state of its own.
     pub fn is_switch(&self) -> bool {
-        matches!(self.act, Act::Radio(_) | Act::Airplane | Act::Dnd | Act::Location | Act::Dark)
+        matches!(self.act, Act::Radio(_) | Act::Airplane | Act::Dnd | Act::Location | Act::Dark | Act::Flashlight)
     }
 
     /// The tile's state as Windows has it now (`None`: not a switch, or the machine has no such thing, which greys the tile).
@@ -97,6 +111,7 @@ impl Tile {
             Act::Dnd => Some(toggles::is_dnd()),
             Act::Location => Some(toggles::location_allowed()),
             Act::Dark => Some(toggles::is_dark()),
+            Act::Flashlight => Some(rf_win::tiles::flashlight::is_on()),
             _ => None,
         }
     }
@@ -104,7 +119,7 @@ impl Tile {
     /// Whether the app behind the tile is there (always true for a tile that is no app, or a web page).
     pub fn installed(&self) -> bool {
         match self.act {
-            Act::App { scheme, .. } if !scheme.is_empty() => toggles::scheme_installed(scheme),
+            Act::Provider(id) => rf_win::tiles::providers::is_installed(id),
             _ => true,
         }
     }
@@ -145,10 +160,50 @@ impl Tile {
             Act::PowerMode => {
                 // (a thread: the call into powrprof may take a moment)
                 std::thread::spawn(|| {
-                    if let Some(now) = toggles::power_mode() {
-                        toggles::set_power_mode(toggles::next_mode(now));
+                    use rf_win::tiles::power_mode::{get, set, Mode};
+                    if let Ok(now) = get() {
+                        let next = match now {
+                            Mode::Efficiency => Mode::Balanced,
+                            Mode::Balanced => Mode::Performance,
+                            Mode::Performance => Mode::Efficiency,
+                        };
+                        if let Err(e) = set(next) {
+                            log::warn!("control centre: power mode: {e:#}");
+                        }
                     }
                 });
+                None
+            }
+            Act::Flashlight => {
+                let r = if next { rf_win::tiles::flashlight::on() } else { rf_win::tiles::flashlight::off() };
+                if let Err(e) = r {
+                    log::warn!("control centre: flashlight: {e:#}");
+                }
+                Some(next)
+            }
+            Act::Rotate => {
+                let main = rf_win::tiles::rotate::list_displays().into_iter().find(|d| d.primary);
+                if let Some(d) = main {
+                    if let Err(e) = rf_win::tiles::rotate::cycle(d.index) {
+                        log::warn!("control centre: rotate: {e:#}");
+                    }
+                }
+                None
+            }
+            Act::Screenshot => {
+                // (the panel is already out of the way; the shot is also on the clipboard)
+                if let Err(e) = rf_win::tiles::screenshot::capture_all() {
+                    log::warn!("control centre: screenshot: {e:#}");
+                }
+                None
+            }
+            Act::Speak => {
+                use rf_win::tiles::speak_selection as sp;
+                if sp::is_speaking() {
+                    sp::stop();
+                } else if let Err(e) = sp::speak_selection() {
+                    log::warn!("control centre: speak: {e:#}");
+                }
                 None
             }
             Act::RufySettings => {
@@ -159,9 +214,12 @@ impl Tile {
                 spawn_self("--assistant");
                 None
             }
-            Act::App { launch, install, .. } => {
-                let go = if self.installed() { launch } else { install };
-                crate::dock::panel_parts::open_uri(go);
+            Act::Provider(id) => {
+                use rf_win::tiles::providers as pv;
+                let r = if pv::is_installed(id) { pv::launch(id) } else { pv::install(id) };
+                if let Err(e) = r {
+                    log::warn!("control centre: {id}: {e:#}");
+                }
                 None
             }
         }
@@ -169,7 +227,7 @@ impl Tile {
 
     /// "Install Telegram" instead of the name, for an app tile whose app is missing.
     pub fn needs_install(&self) -> bool {
-        matches!(self.act, Act::App { scheme, .. } if !scheme.is_empty()) && !self.installed()
+        matches!(self.act, Act::Provider(_)) && !self.installed()
     }
 }
 

@@ -513,7 +513,7 @@ impl Panel {
     fn open_sheet(&mut self, cx: &mut Context<Self>) {
         self.adding = true;
         self.apply_size(cx);
-        let apps: Vec<Tile> = cc_tiles::ALL.iter().filter(|t| matches!(t.act, cc_tiles::Act::App { scheme, .. } if !scheme.is_empty())).copied().collect();
+        let apps: Vec<Tile> = cc_tiles::ALL.iter().filter(|t| matches!(t.act, cc_tiles::Act::Provider(_))).copied().collect();
         cx.spawn(async move |this, cx| {
             let r = cx.background_spawn(async move { apps.iter().map(|t| (t.id, t.installed())).collect::<Vec<_>>() }).await;
             let _ = this.update(cx, |p, cx| {

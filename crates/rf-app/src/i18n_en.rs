@@ -3444,4 +3444,10 @@ pub const EN: &[(&str, &str)] = &[
     ("Zamanlayıcı", "Timer"),
     ("Ses karıştırıcı", "Volume mixer"),
     ("Ses çalan uygulama yok", "No app is playing sound"),
+    ("Fener", "Flashlight"),
+    ("Ekranı döndür", "Rotate screen"),
+    ("Yakındaki paylaşım", "Nearby sharing"),
+    ("Cüzdan", "Wallet"),
+    ("Tara", "Scan"),
+    ("Fan modu", "Fan mode"),
 ];
