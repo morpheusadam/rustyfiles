@@ -1786,6 +1786,8 @@ pub struct Settings {
     pub dock_start_grow: bool,
     /// The top bar (`topbar/`, `rustyfiles --topbar`): launcher buttons, clock and the machine's readings along the top of the screen. Off by default.
     pub topbar: bool,
+    /// The top bar's look: 0 classic, 1 pills, 2 glass, 3 minimal, 4 island (`topbar/template.rs`).
+    pub topbar_template: u8,
     /// Height of the top bar in logical pixels.
     pub topbar_height: u8,
     /// Text size of the top bar in logical pixels.
@@ -2347,8 +2349,9 @@ impl Default for Settings {
             // on: the Start panel grows out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
             topbar: false,
-            topbar_height: 30,
-            topbar_font: 12,
+            topbar_template: 1,
+            topbar_height: 0,
+            topbar_font: 0,
             topbar_clock24: true,
             topbar_date_gregorian: true,
             topbar_date_jalali: false,

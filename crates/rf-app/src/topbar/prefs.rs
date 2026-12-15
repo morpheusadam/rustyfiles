@@ -3,6 +3,7 @@
 //! view draws; the bar builds it again whenever the settings change.
 
 use super::config::{self, Button, Config};
+use super::template::Template;
 use crate::settings::Settings;
 use crate::t;
 
@@ -41,6 +42,25 @@ impl Widget {
         Widget::TaskView,
         Widget::Desktops,
     ];
+
+    /// Writes this reading's place into the settings (the edit mode of the bar saves with it).
+    pub fn set_slot(self, s: &mut Settings, v: u8) {
+        match self {
+            Widget::Launchers => s.topbar_w_launchers = v,
+            Widget::Clock => s.topbar_w_clock = v,
+            Widget::Cpu => s.topbar_w_cpu = v,
+            Widget::Ram => s.topbar_w_ram = v,
+            Widget::Net => s.topbar_w_net = v,
+            Widget::Lang => s.topbar_w_lang = v,
+            Widget::Battery => s.topbar_w_battery = v,
+            Widget::Notify => s.topbar_w_notify = v,
+            Widget::Quick => s.topbar_w_quick = v,
+            Widget::Lock => s.topbar_w_lock = v,
+            Widget::Power => s.topbar_w_power = v,
+            Widget::TaskView => s.topbar_w_taskview = v,
+            Widget::Desktops => s.topbar_w_desktops = v,
+        }
+    }
 
     fn slot(self, s: &Settings) -> u8 {
         match self {
@@ -113,11 +133,19 @@ impl Clock {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub plan: Plan,
+    pub template: Template,
     /// The bar's height and its text size, in logical pixels.
     pub height: f32,
     pub font: f32,
     pub clock: Clock,
     pub buttons: Vec<Button>,
+}
+
+impl Prefs {
+    /// The height of the window the bar sits in (the bar and its margins).
+    pub fn band(&self) -> f32 {
+        self.template.band(self.height)
+    }
 }
 
 impl Default for Prefs {
@@ -129,10 +157,13 @@ impl Default for Prefs {
 /// The settings win; `topbar.json` fills in the buttons while the settings have none, and its `persian_date` still turns the Jalali date on.
 pub fn build(s: &Settings, file: &Config) -> Prefs {
     let own = config::parse_launchers(&s.topbar_launchers);
+    let template = Template::of(s.topbar_template);
     Prefs {
         plan: plan(s),
-        height: f32::from(s.topbar_height.clamp(30, 48)),
-        font: f32::from(s.topbar_font.clamp(10, 18)),
+        template,
+        // 0: the template's own
+        height: if s.topbar_height == 0 { template.height } else { f32::from(s.topbar_height.clamp(24, 48)) },
+        font: if s.topbar_font == 0 { template.font } else { f32::from(s.topbar_font.clamp(10, 18)) },
         clock: Clock { h24: s.topbar_clock24, gregorian: s.topbar_date_gregorian, jalali: s.topbar_date_jalali || file.persian_date, weekday: s.topbar_date_weekday },
         buttons: if own.is_empty() { file.left.clone() } else { own },
     }
@@ -150,11 +181,20 @@ pub fn slot_choices() -> Vec<(u8, String)> {
 }
 
 pub fn height_choices() -> Vec<(u8, String)> {
-    [30u8, 32, 36, 40, 44, 48].iter().map(|h| (*h, format!("{h}"))).collect()
+    let mut v = vec![(0, t!("Şablonun").to_string())];
+    v.extend([28u8, 30, 32, 36, 38, 40, 44, 48].iter().map(|h| (*h, format!("{h}"))));
+    v
 }
 
 pub fn font_choices() -> Vec<(u8, String)> {
-    (11u8..=16).map(|f| (f, format!("{f}"))).collect()
+    let mut v = vec![(0, t!("Şablonun").to_string())];
+    v.extend((11u8..=16).map(|f| (f, format!("{f}"))));
+    v
+}
+
+/// The ready-made looks (the dropdown at the top of the Top bar page).
+pub fn template_choices() -> Vec<(u8, String)> {
+    Template::ALL.iter().enumerate().map(|(i, tpl)| (i as u8, crate::i18n::t(tpl.name).to_string())).collect()
 }
 
 #[cfg(test)]
