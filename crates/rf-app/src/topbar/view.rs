@@ -5,10 +5,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::config;
-use super::prefs::{Prefs, Widget};
+use super::prefs::{Plan, Prefs, Widget};
 use super::template::{self, Template};
 use crate::dock::look::{self, Tint};
+use crate::settings::Settings;
 use crate::t;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Default)]
 pub struct TopBar {
@@ -20,6 +22,69 @@ pub struct TopBar {
     pub desktops: Option<(usize, usize)>,
     pub time: String,
     pub date: String,
+    /// The layout being edited by drag and drop (`None`: the bar is in its normal state).
+    pub edit: Option<Edit>,
+    /// The small menu a right click on the bar opens (edit the layout, open the settings).
+    pub menu: bool,
+}
+
+/// Set when edit mode wrote the settings; the bar's timer then reads them again.
+static SAVED: AtomicBool = AtomicBool::new(false);
+
+pub fn take_saved() -> bool {
+    SAVED.swap(false, Ordering::Relaxed)
+}
+
+/// The zones of edit mode: left, middle, right and the tray of hidden readings.
+const HIDDEN: usize = 3;
+
+/// The layout while it is edited: the readings of each zone in order (the last zone holds the ones that are off).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Edit {
+    pub zones: [Vec<Widget>; 4],
+}
+
+impl Edit {
+    pub fn from_plan(p: &Plan) -> Edit {
+        let mut zones = [p.left.clone(), p.middle.clone(), p.right.clone(), Vec::new()];
+        zones[HIDDEN] = Widget::ALL.iter().copied().filter(|w| !zones[..HIDDEN].iter().any(|z| z.contains(w))).collect();
+        Edit { zones }
+    }
+
+    /// Takes `w` out of its zone and puts it into `zone`, before `before` (at the end when that is `None` or not there).
+    pub fn place(&mut self, w: Widget, zone: usize, before: Option<Widget>) {
+        for z in &mut self.zones {
+            z.retain(|x| *x != w);
+        }
+        let list = &mut self.zones[zone];
+        let at = before.and_then(|b| list.iter().position(|x| *x == b)).unwrap_or(list.len());
+        list.insert(at, w);
+    }
+
+    pub fn plan(&self) -> Plan {
+        Plan { left: self.zones[0].clone(), middle: self.zones[1].clone(), right: self.zones[2].clone() }
+    }
+
+    /// The settings number of each reading: side * 10 + place, `0` in the tray.
+    pub fn slots(&self) -> Vec<(Widget, u8)> {
+        let mut out = Vec::new();
+        for (side, z) in self.zones.iter().enumerate() {
+            for (i, w) in z.iter().enumerate() {
+                out.push((*w, if side == HIDDEN { 0 } else { (side as u8 + 1) * 10 + (i as u8 + 1).min(9) }));
+            }
+        }
+        out
+    }
+}
+
+/// A reading while it is dragged.
+#[derive(Clone)]
+struct WDrag(Widget);
+
+impl Render for WDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size(px(18.)).rounded(px(9.)).bg(Tint::new(template::ACCENT, 0.8).hsla())
+    }
 }
 
 /// "950B", "80K", "1.2M": a speed in bytes a second.
@@ -232,7 +297,8 @@ impl TopBar {
                 .on_click(move |_, _, _| {
                     rf_win::topbar::switch_desktop(at, i);
                 })
-                .on_mouse_down(MouseButton::Right, |_, _, _| {
+                .on_mouse_down(MouseButton::Right, |_, _, cx| {
+                    cx.stop_propagation();
                     rf_win::dock::triggers::send(&rf_win::dock::triggers::win_chord(Some(0x09)));
                 })
                 .child(div().w(px(if here { 18. } else { 7. })).h(px(7.)).rounded(px(4.)).bg(tint.hsla()))
@@ -333,7 +399,8 @@ impl TopBar {
         let tpl = self.tpl();
         let mut side = div().flex().items_center().gap(px(tpl.gap));
         if grow {
-            side = side.flex_1();
+            // (equal columns that clip: the middle stays at the centre of the screen whatever the sides hold)
+            side = side.flex_1().min_w_0().overflow_hidden();
         }
         if end {
             side = side.justify_end();
@@ -369,8 +436,157 @@ impl TopBar {
     }
 }
 
+impl TopBar {
+    /// A reading's stand-in in edit mode when it has nothing to show right now (no battery, no layout yet).
+    fn stand_in(&self, w: Widget) -> AnyElement {
+        let glyph = match w {
+            Widget::Battery => '\u{E83F}',
+            Widget::Lang => '\u{E765}',
+            Widget::Desktops => '\u{E7C4}',
+            _ => '\u{E712}',
+        };
+        self.icon(glyph, None).into_any_element()
+    }
+
+    fn small_button(&self, id: (&'static str, usize), glyph: char, on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Stateful<Div> {
+        let dark = rf_win::accent::system_is_dark();
+        div()
+            .id(id)
+            .size(px(16.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .cursor_pointer()
+            .font_family(crate::icons::windows_theme_font_family())
+            .text_size(px(10.))
+            .hover(move |s| s.bg(look::hover_fill(dark).hsla()))
+            .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
+            .child(glyph.to_string())
+    }
+
+    /// One reading in edit mode: dashed outline, an eye and a cross, and the whole of it a handle to drag.
+    fn edit_chip(&self, w: Widget, zone: usize, cx: &mut Context<Self>) -> AnyElement {
+        let accent = Tint::new(template::ACCENT, 1.0).hsla();
+        let glow = Tint::new(template::ACCENT, 0.28).hsla();
+        let face = self.widget(w).unwrap_or_else(|| self.stand_in(w));
+        let n = w as usize;
+        let handle = div()
+            .id(("topbar-edit-drag", n))
+            .absolute()
+            .inset_0()
+            .occlude()
+            .cursor_grab()
+            .on_drag(WDrag(w), |d: &WDrag, _, _, cx| cx.new(|_| d.clone()))
+            .drag_over::<WDrag>(move |s, _, _, _| s.bg(glow))
+            .on_drop(cx.listener(move |this, d: &WDrag, _, cx| {
+                if let Some(e) = this.edit.as_mut() {
+                    e.place(d.0, zone, Some(w));
+                }
+                cx.notify();
+            }));
+        let off = move |this: &mut Self, cx: &mut Context<Self>| {
+            if let Some(e) = this.edit.as_mut() {
+                e.place(w, HIDDEN, None);
+            }
+            cx.notify();
+        };
+        let on = move |this: &mut Self, cx: &mut Context<Self>| {
+            if let Some(e) = this.edit.as_mut() {
+                // (back where a reading goes by default: the right side)
+                e.place(w, 2, None);
+            }
+            cx.notify();
+        };
+        let hidden = zone == HIDDEN;
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .h(px(self.hit()))
+            .px(px(6.))
+            .rounded(px(6.))
+            .border_1()
+            .border_dashed()
+            .border_color(accent)
+            .when(hidden, |d| d.opacity(0.6))
+            .child(face)
+            .child(handle)
+            .child(self.small_button(("topbar-edit-eye", n), if hidden { '\u{E7B3}' } else { '\u{E7B3}' }, move |t, cx| if hidden { on(t, cx) } else { off(t, cx) }, cx))
+            .when(!hidden, |d| d.child(self.small_button(("topbar-edit-off", n), '\u{E711}', off, cx)))
+            .into_any_element()
+    }
+
+    /// The free end of a zone: a drop there puts the reading last.
+    fn edit_end(&self, zone: usize, cx: &mut Context<Self>) -> Div {
+        let glow = Tint::new(template::ACCENT, 0.28).hsla();
+        div()
+            .when(zone == 1 || zone == HIDDEN, |d| d.w(px(28.)))
+            .when(zone != 1 && zone != HIDDEN, |d| d.flex_1().min_w(px(28.)))
+            .h(px(self.hit()))
+            .rounded(px(6.))
+            .drag_over::<WDrag>(move |s, _, _, _| s.bg(glow))
+            .on_drop(cx.listener(move |this, d: &WDrag, _, cx| {
+                if let Some(e) = this.edit.as_mut() {
+                    e.place(d.0, zone, None);
+                }
+                cx.notify();
+            }))
+    }
+
+    fn edit_zone(&self, zone: usize, cx: &mut Context<Self>) -> Div {
+        let list = self.edit.as_ref().map(|e| e.zones[zone].clone()).unwrap_or_default();
+        let chips: Vec<AnyElement> = list.into_iter().map(|w| self.edit_chip(w, zone, cx)).collect();
+        let mut d = div().flex().items_center().gap(px(self.tpl().gap)).children(chips).child(self.edit_end(zone, cx));
+        if zone != 1 {
+            d = d.flex_1().min_w_0().overflow_hidden();
+        }
+        d
+    }
+
+    /// A labelled pill button (Done, Cancel, the menu's two items).
+    fn pill(&self, id: &'static str, glyph: char, label: &'static str, accent: bool, on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Stateful<Div> {
+        let dark = rf_win::accent::system_is_dark();
+        div()
+            .id(id)
+            .h(px(self.hit()))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .when(accent, |d| d.bg(Tint::new(template::ACCENT, 0.9).hsla()).text_color(Tint::new(0x101216, 1.0).hsla()))
+            .when(!accent, |d| d.hover(move |s| s.bg(look::hover_fill(dark).hsla())))
+            .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
+            .child(div().font_family(crate::icons::windows_theme_font_family()).text_size(px(self.tpl().icon)).child(glyph.to_string()))
+            .child(crate::i18n::t(label))
+    }
+
+    fn finish_edit(&mut self, keep: bool, cx: &mut Context<Self>) {
+        if let Some(e) = self.edit.take()
+            && keep
+        {
+            self.cfg.plan = e.plan();
+            let slots = e.slots();
+            std::thread::spawn(move || {
+                if let Some((mut s, table)) = Settings::load_followed() {
+                    Settings::follow_file(table);
+                    for (w, v) in slots {
+                        w.set_slot(&mut s, v);
+                    }
+                    s.save();
+                    SAVED.store(true, Ordering::Relaxed);
+                }
+            });
+        }
+        cx.notify();
+    }
+}
+
 impl Render for TopBar {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = rf_win::accent::system_is_dark();
         let tpl = self.tpl();
         let plan = self.cfg.plan.clone();
@@ -380,12 +596,86 @@ impl Render for TopBar {
             .items_center()
             .px(px(tpl.margin))
             .text_color(look::text(dark).hsla())
-            .text_size(px(self.cfg.font));
+            .text_size(px(self.cfg.font))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    if this.edit.is_none() {
+                        this.menu = !this.menu;
+                        cx.notify();
+                    }
+                }),
+            );
+        if self.edit.is_some() {
+            let tray = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(self.icon('\u{E7B3}', None))
+                .children((0..self.edit.as_ref().map_or(0, |e| e.zones[HIDDEN].len())).map(|i| {
+                    let w = self.edit.as_ref().map(|e| e.zones[HIDDEN][i]).unwrap_or(Widget::Clock);
+                    self.edit_chip(w, HIDDEN, cx)
+                }))
+                .child(self.edit_end(HIDDEN, cx));
+            let done = self.pill("topbar-edit-done", '\u{E73E}', "Bitti", true, |t, cx| t.finish_edit(true, cx), cx);
+            let cancel = self.pill("topbar-edit-cancel", '\u{E711}', "İptal", false, |t, cx| t.finish_edit(false, cx), cx);
+            return root
+                .child(
+                    self.plate()
+                        .w_full()
+                        .child(self.edit_zone(0, cx))
+                        .child(self.edit_zone(1, cx))
+                        .child(self.edit_zone(2, cx))
+                        .child(tray)
+                        .child(div().flex().items_center().gap(px(4.)).child(done).child(cancel)),
+                )
+                .into_any_element();
+        }
+        if self.menu {
+            let edit = self.pill(
+                "topbar-menu-edit",
+                '\u{E70F}',
+                "Düzeni düzenle",
+                false,
+                |t, cx| {
+                    t.edit = Some(Edit::from_plan(&t.cfg.plan));
+                    t.menu = false;
+                    cx.notify();
+                },
+                cx,
+            );
+            let settings = self.pill(
+                "topbar-menu-settings",
+                '\u{E713}',
+                "Ayarlar",
+                false,
+                |t, cx| {
+                    if let Ok(exe) = std::env::current_exe() {
+                        let _ = std::process::Command::new(exe).arg("--settings=topbar").spawn();
+                    }
+                    t.menu = false;
+                    cx.notify();
+                },
+                cx,
+            );
+            let close = self.pill(
+                "topbar-menu-close",
+                '\u{E711}',
+                "İptal",
+                false,
+                |t, cx| {
+                    t.menu = false;
+                    cx.notify();
+                },
+                cx,
+            );
+            return root.child(self.plate().w_full().justify_center().child(edit).child(settings).child(close)).into_any_element();
+        }
         if tpl.islands {
             // three bars of their own: left, middle and right, with the empty ones left out
             let island = |widgets: &[Widget], grow: bool, end: bool| {
                 let side = self.side(widgets, false, false);
-                let mut slot = div().flex().items_center().when(grow, |d| d.flex_1());
+                let mut slot = div().flex().items_center().min_w_0().when(grow, |d| d.flex_1());
                 if end {
                     slot = slot.justify_end();
                 }
@@ -395,6 +685,7 @@ impl Render for TopBar {
             root.child(if shown(&plan.left) { island(&plan.left, true, false) } else { div().flex_1() })
                 .child(if shown(&plan.middle) { island(&plan.middle, false, false) } else { div() })
                 .child(if shown(&plan.right) { island(&plan.right, true, true) } else { div().flex_1() })
+                .into_any_element()
         } else {
             root.child(
                 self.plate()
@@ -403,6 +694,28 @@ impl Render for TopBar {
                     .child(self.side(&plan.middle, false, false))
                     .child(self.side(&plan.right, true, true)),
             )
+            .into_any_element()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_places_and_numbers_the_readings() {
+        let plan = Plan { left: vec![Widget::Desktops], middle: vec![Widget::Clock], right: vec![Widget::Cpu, Widget::Ram] };
+        let mut e = Edit::from_plan(&plan);
+        assert!(e.zones[HIDDEN].contains(&Widget::Net) && !e.zones[HIDDEN].contains(&Widget::Cpu));
+        e.place(Widget::Cpu, 0, Some(Widget::Desktops));
+        e.place(Widget::Ram, HIDDEN, None);
+        let slots = e.slots();
+        let of = |w| slots.iter().find(|(x, _)| *x == w).map(|(_, v)| *v);
+        assert_eq!(of(Widget::Cpu), Some(11));
+        assert_eq!(of(Widget::Desktops), Some(12));
+        assert_eq!(of(Widget::Clock), Some(21));
+        assert_eq!(of(Widget::Ram), Some(0));
+        assert_eq!(e.plan().left, vec![Widget::Cpu, Widget::Desktops]);
     }
 }

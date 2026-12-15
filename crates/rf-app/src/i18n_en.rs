@@ -2558,6 +2558,7 @@ pub const EN: &[(&str, &str)] = &[
     ("ORTA ADA", "MIDDLE ISLAND"),
     ("SAĞ ADA", "RIGHT ISLAND"),
     ("ÜST ÇUBUK", "TOP BAR"),
+    ("Düzeni düzenle", "Edit layout"),
     ("Üst çubuk: şablon", "Top bar: template"),
     ("Çubuğun hazır görünümü: klasik, hap, cam, sade veya ada. Yükseklik ve yazı boyutu aşağıdan ayrıca seçilebilir.", "The bar's ready-made look: classic, pills, glass, minimal or island. Height and text size can still be set below."),
     ("Klasik şablon", "Classic"),

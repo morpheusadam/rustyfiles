@@ -43,6 +43,25 @@ impl Widget {
         Widget::Desktops,
     ];
 
+    /// Writes this reading's place into the settings (the edit mode of the bar saves with it).
+    pub fn set_slot(self, s: &mut Settings, v: u8) {
+        match self {
+            Widget::Launchers => s.topbar_w_launchers = v,
+            Widget::Clock => s.topbar_w_clock = v,
+            Widget::Cpu => s.topbar_w_cpu = v,
+            Widget::Ram => s.topbar_w_ram = v,
+            Widget::Net => s.topbar_w_net = v,
+            Widget::Lang => s.topbar_w_lang = v,
+            Widget::Battery => s.topbar_w_battery = v,
+            Widget::Notify => s.topbar_w_notify = v,
+            Widget::Quick => s.topbar_w_quick = v,
+            Widget::Lock => s.topbar_w_lock = v,
+            Widget::Power => s.topbar_w_power = v,
+            Widget::TaskView => s.topbar_w_taskview = v,
+            Widget::Desktops => s.topbar_w_desktops = v,
+        }
+    }
+
     fn slot(self, s: &Settings) -> u8 {
         match self {
             Widget::Launchers => s.topbar_w_launchers,

@@ -212,7 +212,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 break;
             }
             n = n.wrapping_add(1);
-            let settings_changed = reload.replace(false);
+            let settings_changed = reload.replace(false) | view::take_saved();
             if settings_changed || config::stamp() != stamp {
                 stamp = config::stamp();
                 let file_cfg = config::load();
@@ -247,7 +247,8 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                             && bar.date == date
                             && bar.cfg == cfg_now;
                         if !same {
-                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date };
+                            let (edit, menu) = (bar.edit.take(), bar.menu);
+                            *bar = view::TopBar { cfg: cfg_now, sample, layout, battery, desktops, time, date, edit, menu };
                             cx.notify();
                         }
                     })
