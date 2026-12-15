@@ -2557,6 +2557,8 @@ pub const EN: &[(&str, &str)] = &[
     ("SOL ADA", "LEFT ISLAND"),
     ("ORTA ADA", "MIDDLE ISLAND"),
     ("SAĞ ADA", "RIGHT ISLAND"),
+    ("ÜST ÇUBUK", "TOP BAR"),
+    ("Ekranın üstündeki çubuk: bileşenler, saat, başlatma düğmeleri", "The bar at the top of the screen: widgets, clock, launchers"),
     ("ÜST ADA", "TOP ISLAND"),
     ("ALT ADA", "BOTTOM ISLAND"),
     ("Yazdır", "Print"),

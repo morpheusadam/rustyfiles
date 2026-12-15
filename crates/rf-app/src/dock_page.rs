@@ -30,6 +30,7 @@ pub(crate) enum Section {
     Left,
     Middle,
     Right,
+    TopBar,
 }
 
 impl Section {
@@ -41,10 +42,11 @@ impl Section {
             Section::Left => Sub::DockLeft,
             Section::Middle => Sub::DockMiddle,
             Section::Right => Sub::DockRight,
+            Section::TopBar => Sub::TopBar,
         }
     }
 
-    pub(crate) const ALL: [Section; 4] = [Section::General, Section::Left, Section::Middle, Section::Right];
+    pub(crate) const ALL: [Section; 5] = [Section::General, Section::Left, Section::Middle, Section::Right, Section::TopBar];
 
     pub(crate) fn title(self) -> &'static str {
         match self {
@@ -52,6 +54,7 @@ impl Section {
             Section::Left => t!("SOL ADA"),
             Section::Middle => t!("ORTA ADA"),
             Section::Right => t!("SAĞ ADA"),
+            Section::TopBar => t!("ÜST ÇUBUK"),
         }
     }
 
@@ -630,7 +633,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-switch",
             "topbar",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk"),
@@ -641,7 +644,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-launchers",
             "topbar_w_launchers",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: başlatma düğmeleri"),
@@ -651,7 +654,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-clock",
             "topbar_w_clock",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: saat ve tarih"),
@@ -661,7 +664,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-cpu",
             "topbar_w_cpu",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: işlemci"),
@@ -671,7 +674,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-ram",
             "topbar_w_ram",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: bellek"),
@@ -681,7 +684,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-net",
             "topbar_w_net",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: ağ hızı"),
@@ -691,7 +694,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-lang",
             "topbar_w_lang",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: klavye düzeni"),
@@ -701,7 +704,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-battery",
             "topbar_w_battery",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: pil"),
@@ -711,7 +714,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-notify",
             "topbar_w_notify",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: bildirimler"),
@@ -721,7 +724,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-quick",
             "topbar_w_quick",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: hızlı ayarlar"),
@@ -731,7 +734,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-lock",
             "topbar_w_lock",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: kilit"),
@@ -741,7 +744,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-power",
             "topbar_w_power",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: güç menüsü"),
@@ -751,7 +754,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-taskview",
             "topbar_w_taskview",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: görev görünümü"),
@@ -761,7 +764,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-w-desktops",
             "topbar_w_desktops",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: sanal masaüstleri"),
@@ -771,7 +774,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-height",
             "topbar_height",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: yükseklik"),
@@ -781,7 +784,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-font",
             "topbar_font",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: yazı boyutu"),
@@ -791,7 +794,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-clock24",
             "topbar_clock24",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: 24 saat"),
@@ -801,7 +804,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-date-gregorian",
             "topbar_date_gregorian",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: miladi tarih"),
@@ -811,7 +814,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-date-jalali",
             "topbar_date_jalali",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: Celali (İran) tarihi"),
@@ -821,7 +824,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-date-weekday",
             "topbar_date_weekday",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: hafta günü"),
@@ -831,7 +834,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "topbar-launchers",
             "topbar_launchers",
-            General,
+            TopBar,
             Needs::Nothing,
             L::Layers,
             t!("Üst çubuk: başlatma düğmesi listesi"),
@@ -1737,7 +1740,8 @@ mod tests {
         assert_eq!(secs, Section::ALL.to_vec(), "an empty section would be a heading with nothing under it");
         // the sections hold what the page promises
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow", "topbar", "topbar_w_launchers", "topbar_w_clock", "topbar_w_cpu", "topbar_w_ram", "topbar_w_net", "topbar_w_lang", "topbar_w_battery", "topbar_w_notify", "topbar_w_quick", "topbar_w_lock", "topbar_w_power", "topbar_w_taskview", "topbar_w_desktops", "topbar_height", "topbar_font", "topbar_clock24", "topbar_date_gregorian", "topbar_date_jalali", "topbar_date_weekday", "topbar_launchers"]);
+        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_switcher_hover_selects", "dock_switcher_glass", "dock_start_grow"]);
+        assert_eq!(ids(Section::TopBar), ["topbar", "topbar_w_launchers", "topbar_w_clock", "topbar_w_cpu", "topbar_w_ram", "topbar_w_net", "topbar_w_lang", "topbar_w_battery", "topbar_w_notify", "topbar_w_quick", "topbar_w_lock", "topbar_w_power", "topbar_w_taskview", "topbar_w_desktops", "topbar_height", "topbar_font", "topbar_clock24", "topbar_date_gregorian", "topbar_date_jalali", "topbar_date_weekday", "topbar_launchers"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_icon", "dock_start_main_only", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_win_search", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hyperisland", "dock_hover_previews", "dock_preview_middle_close", "dock_app_menu", "dock_thin_when_maximized", "dock_keep_thin_on_hover", "dock_compact_when_thin", "dock_window_titles", "dock_apps_where", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_show_task_manager", "dock_running_divider", "dock_app_badges", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_volume_preview_sound", "dock_volume_mixer", "dock_own_calendar", "dock_calendar_url", "dock_own_notifications", "dock_battery_level", "dock_clock_seconds", "dock_language_hint"]);
