@@ -3493,6 +3493,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Denetim merkezi görünümü", "Control Center look"),
     ("Hızlı ayarlar panelinin ve gereçlerinin teması.", "The theme of the quick settings panel and its widgets."),
     // Top bar notifications (banners + Center)
+    ("Bildirim Merkezi", "Notification Center"),
+    ("daha", "more"),
+    ("Windows bildirimlere erişim vermiyor. Gizlilik ayarlarında izin ver.", "Windows does not allow access to notifications. Allow it in Privacy settings."),
     ("Üst çubuk: bildirim bannerları ve merkezi", "Top bar: notification banners and Center"),
     ("Açıkken yeni bildirimler çubuğun altında cam bir kart olarak kayarak gelir; zil, uygulamaya göre gruplanmış bildirim merkezini açar. Windows'un bildirim erişimine izin verilmiş olmalıdır. Kapalıyken zil Windows'un bildirim merkezini açar.", "While on, new notifications slide in under the bar as a glass card, and the bell opens a Center with notifications grouped by app. Windows' notification access must be allowed. When off, the bell opens Windows' notification centre."),
     ("Üst çubuk: bildirim konumu", "Top bar: notification position"),

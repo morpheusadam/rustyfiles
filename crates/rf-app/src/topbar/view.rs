@@ -375,9 +375,37 @@ impl TopBar {
                 parts.push(self.value(22., self.layout.clone(), None).into_any_element());
                 self.reading("topbar-lang", parts, self.layout.clone(), None)
             }
-            Widget::Notify => self.system_button("topbar-notify", "\u{E91C}", t!("Bildirimler").to_string(), None, || {
-                rf_win::dock::triggers::notification_center();
-            }),
+            Widget::Notify => {
+                let bell = self.system_button_with("topbar-notify", "\u{E91C}", t!("Bildirimler").to_string(), None, |window, cx| {
+                    if super::notif_ui::active() {
+                        let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
+                        super::notif_ui::toggle(cx, monitor);
+                    } else {
+                        rf_win::dock::triggers::notification_center();
+                    }
+                });
+                let unread = super::notif_ui::unread();
+                div().relative().child(bell).when(unread > 0, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(2.))
+                            .right(px(2.))
+                            .min_w(px(12.))
+                            .h(px(12.))
+                            .px(px(3.))
+                            .rounded_full()
+                            .bg(rgb(0xFF6B6B))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(8.5))
+                            .text_color(rgb(0xFFFFFF))
+                            .child(if unread > 9 { "9+".to_string() } else { unread.to_string() }),
+                    )
+                })
+                .into_any_element()
+            }
             Widget::Quick => self.system_button_with("topbar-quick", "\u{E713}", t!("Hızlı ayarlar").to_string(), None, |window, cx| {
                 let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
                 super::cc_panel::toggle(cx, monitor)

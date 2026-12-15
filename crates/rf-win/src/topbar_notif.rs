@@ -14,7 +14,7 @@ pub fn left_button_down() -> bool {
 
 // ---- The banner sound ----
 //
-// Apple's notification sounds are not ours to ship, so the default chime is made here: two soft bell notes, built once as a small
+// Apple's notification sounds are not ours to ship, so the default chime is made here: three soft bell notes, built once as a small
 // WAV in memory (about 24 KB) and handed to PlaySound, which plays it on its own thread. Nothing waits for the sound.
 
 use std::sync::OnceLock;
@@ -22,11 +22,12 @@ use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_FILENAM
 use windows::core::{PCWSTR, w};
 
 const RATE: u32 = 22_050;
-const CHIME_SECS: f32 = 0.55;
+const CHIME_SECS: f32 = 0.65;
 
-/// The chime as 16-bit mono samples: a C6 bell and, 140 ms later, a G6 bell, each a sine with two quiet overtones and a quick decay.
+/// The chime as 16-bit mono samples: a soft rising tri-tone (E6, G6, C7, 105 ms apart), each note a sine with two quiet overtones
+/// and a quick decay.
 fn chime_samples() -> Vec<i16> {
-    const NOTES: [(f32, f32); 2] = [(0.0, 1046.5), (0.14, 1567.98)];
+    const NOTES: [(f32, f32); 3] = [(0.0, 1318.5), (0.105, 1568.0), (0.21, 2093.0)];
     let total = (CHIME_SECS * RATE as f32) as usize;
     let mut mix = vec![0f32; total];
     for (start, freq) in NOTES {
@@ -36,7 +37,7 @@ fn chime_samples() -> Vec<i16> {
             // A 4 ms fade-in keeps the first sample from clicking; the decay gives the bell its ring.
             let env = (t / 0.004).min(1.0) * (-t * 7.0).exp();
             let w = std::f32::consts::TAU * freq * t;
-            *out += (w.sin() + 0.35 * (2.0 * w).sin() + 0.12 * (3.0 * w).sin()) * env * 0.32;
+            *out += (w.sin() + 0.35 * (2.0 * w).sin() + 0.12 * (3.0 * w).sin()) * env * 0.27;
         }
     }
     // The last 20 ms fade to zero so the sound ends without a click.
