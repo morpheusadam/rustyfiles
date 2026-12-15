@@ -22,7 +22,7 @@ mod cc_widgets;
 mod config;
 mod extra;
 mod jalali;
-// mod power_panel;
+mod power_panel;
 mod premium;
 mod prefs;
 mod template;

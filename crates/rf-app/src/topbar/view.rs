@@ -496,7 +496,7 @@ impl TopBar {
             // its own small glass panel (lock, sign out, sleep, restart, shut down) instead of the Windows power menu
             Widget::Power => self.system_button_with("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), Some(template::POWER), |window, cx| {
                 let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
-                let _ = (cx, monitor);
+                super::power_panel::toggle(cx, monitor)
             }),
             Widget::Media => self.media_widget()?,
             Widget::Volume => self.volume_widget()?,
