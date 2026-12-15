@@ -136,6 +136,9 @@ impl TopBar {
             Widget::Lock => self.system_button("topbar-lock", "\u{E72E}", t!("Kilitle").to_string(), || {
                 let _ = rf_win::dock::power::perform(rf_win::dock::power::Action::Lock);
             }),
+            Widget::TaskView => self.system_button("topbar-taskview", "\u{E7C4}", t!("Görev görünümü").to_string(), || {
+                rf_win::dock::triggers::send(&rf_win::dock::triggers::win_chord(Some(0x09)));
+            }),
             Widget::Power => self.system_button("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), || {
                 rf_win::dock::triggers::power_user_menu();
             }),

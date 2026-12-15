@@ -2634,6 +2634,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Üst çubuk: pil", "Top bar: battery"),
     ("Hızlı ayarlar", "Quick settings"),
     ("Güç menüsü", "Power menu"),
+    ("Görev görünümü", "Task view"),
+    ("Üst çubuk: görev görünümü", "Top bar: task view"),
     ("Üst çubuk: bildirimler", "Top bar: notifications"),
     ("Üst çubuk: hızlı ayarlar", "Top bar: quick settings"),
     ("Üst çubuk: kilit", "Top bar: lock"),
