@@ -3,12 +3,12 @@
 name: RUFY Windows build
 on:
   push:
-    branches: [main]
+    branches: [main, topbar]
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: rufy-build
+  group: rufy-build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -28,7 +28,14 @@ jobs:
           New-Item -ItemType Directory rufy | Out-Null
           Copy-Item "$a/rustyfiles.exe", "$a/directlook.exe", "$a/rustyfiles-shellguard.exe", "$a/rustyfiles-elevated.exe", "$a/rustyfiles-launcher.exe", "$a/rustyfiles_dialog.dll", LICENSE rufy
           Compress-Archive rufy/* rufy-windows-x64.zip
+      - name: Upload test build
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rufy-windows-x64
+          path: rufy-windows-x64.zip
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
