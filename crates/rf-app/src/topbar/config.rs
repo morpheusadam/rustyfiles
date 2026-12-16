@@ -75,6 +75,36 @@ pub fn parse_launchers(text: &str) -> Vec<Button> {
         .collect()
 }
 
+/// The inverse of [`parse_launchers`]: the one-line text the settings keep. `|` and `;` cannot be written inside a field (they are the
+/// separators), so they become a space; an argument with a space is quoted.
+pub fn format_launchers(list: &[Button]) -> String {
+    let clean = |s: &str| s.replace(['|', ';'], " ").trim().to_string();
+    list.iter()
+        .filter(|b| !b.cmd.trim().is_empty())
+        .map(|b| {
+            let glyph: String = b.glyph.chars().map(|c| if ('\u{E000}'..='\u{F8FF}').contains(&c) { format!("\\u{:04X}", c as u32) } else { c.to_string() }).collect();
+            let args: Vec<String> = b.args.iter().map(|a| if a.is_empty() || a.contains(char::is_whitespace) { format!("\"{}\"", clean(a).replace('"', "")) } else { clean(a) }).collect();
+            format!("{}|{}|{}|{}", clean(&b.label), glyph, clean(&b.cmd), args.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The button for a file picked in Settings: a program runs itself, a shortcut is opened by Explorer, a script by its interpreter.
+pub fn button_for_path(path: &std::path::Path) -> Button {
+    let p = path.display().to_string();
+    let label = path.file_stem().and_then(|n| n.to_str()).unwrap_or("").to_string();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let (glyph, cmd, args) = match ext.as_str() {
+        "lnk" | "url" => ("\u{E71D}", "explorer.exe".to_string(), vec![p]),
+        "vbs" | "js" => ("\u{E756}", "wscript.exe".to_string(), vec![p]),
+        "ps1" => ("\u{E756}", "powershell.exe".to_string(), vec!["-NoProfile".into(), "-File".into(), p]),
+        "bat" | "cmd" => ("\u{E756}", "cmd.exe".to_string(), vec!["/c".into(), p]),
+        _ => ("\u{E71D}", p, Vec::new()),
+    };
+    Button { label, glyph: glyph.to_string(), cmd, args }
+}
+
 /// `\uE722` or `U+E722` to the character; anything else as it is.
 fn glyph_of(text: &str) -> String {
     let hex = text.strip_prefix("\\u").or_else(|| text.strip_prefix("U+")).unwrap_or("");
@@ -153,5 +183,16 @@ mod tests {
         assert!(c.persian_date);
         assert_eq!(c.left.len(), 1);
         assert_eq!(c.left[0].args, vec!["a.vbs".to_string()]);
+    }
+    #[test]
+    fn launchers_round_trip_through_the_one_line_text() {
+        let list = vec![
+            Button { label: "Shot".into(), glyph: "\u{E722}".into(), cmd: "wscript.exe".into(), args: vec!["C:\\a b\\s.vbs".into(), "-x".into()] },
+            Button { label: "Plain".into(), glyph: "".into(), cmd: "notepad.exe".into(), args: vec![] },
+        ];
+        assert_eq!(parse_launchers(&format_launchers(&list)), list);
+        let b = button_for_path(std::path::Path::new("C:\\x\\go.ps1"));
+        assert_eq!((b.label.as_str(), b.cmd.as_str()), ("go", "powershell.exe"));
+        assert_eq!(button_for_path(std::path::Path::new("C:\\x\\app.exe")).cmd, "C:\\x\\app.exe");
     }
 }

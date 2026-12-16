@@ -1463,6 +1463,8 @@ fn topbar_parts(p: &Palette, s: &Settings, rows: &[Entry]) -> Vec<AnyElement> {
     out.push(topbar_card::control_centre(p, s).into_any_element());
     out.push(section(p, t!("Genel")));
     out.push(topbar_card::displays(p, s).into_any_element());
+    out.push(section(p, t!("Başlatıcı düğmeleri")));
+    out.push(crate::dock::topbar_launchers::launchers(p, s).into_any_element());
     out.extend(rows.iter().filter(|e| !in_topbar_card(e.field)).map(|e| row(p, s, e, None)));
     out
 }
@@ -1470,7 +1472,7 @@ fn topbar_parts(p: &Palette, s: &Settings, rows: &[Entry]) -> Vec<AnyElement> {
 /// The Top bar entries a card of `dock/topbar_card.rs` draws instead of a row.
 fn in_topbar_card(field: &str) -> bool {
     field.starts_with("topbar_w_")
-        || matches!(field, "topbar_template" | "topbar_all_monitors" | "cc_theme" | "topbar_clock24" | "topbar_date_gregorian" | "topbar_date_jalali" | "topbar_date_weekday")
+        || matches!(field, "topbar_launchers" | "topbar_template" | "topbar_all_monitors" | "cc_theme" | "topbar_clock24" | "topbar_date_gregorian" | "topbar_date_jalali" | "topbar_date_weekday")
 }
 
 fn row(p: &Palette, s: &Settings, e: &Entry, slider: Option<AnyElement>) -> AnyElement {

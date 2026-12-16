@@ -92,6 +92,7 @@ pub mod size_pref;
 pub mod cc_card;
 pub mod status_card;
 pub mod topbar_card;
+pub mod topbar_launchers;
 pub(crate) mod side_card;
 pub(crate) mod size_slider;
 mod search;
