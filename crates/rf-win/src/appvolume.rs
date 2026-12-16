@@ -504,6 +504,23 @@ pub fn set_mixer_level(device: &str, name: &str, volume: f32) {
     queue_level(Target::App { device: device.to_string(), name: name.to_string() }, volume);
 }
 
+/// The control centre's mixer panel turned a program's mute button: every session of that program on that device is muted or not.
+/// Short-lived thread, nothing stays behind.
+pub fn set_mixer_mute(device: &str, name: &str, muted: bool) {
+    let (device, name) = (device.to_string(), name.to_string());
+    let _ = std::thread::Builder::new().name("rf-mixer-mute".into()).spawn(move || {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(en) = enumerator() else { return };
+        let Some(dev) = device_by_id(&en, &device) else { return };
+        for s in device_sessions(&dev, true).iter().filter(|s| session_name(s) == name) {
+            // SAFETY: a plain setter; a session that ended meanwhile refuses, which changes nothing.
+            unsafe {
+                let _ = s.volume.SetMute(muted, std::ptr::null());
+            }
+        }
+    });
+}
+
 /// The user dragged a device's own slider in the mixer: its master level, whether or not it is the default device. Returns at once.
 pub fn set_device_level(device: &str, volume: f32) {
     queue_level(Target::Device(device.to_string()), volume);
