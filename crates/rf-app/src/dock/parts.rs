@@ -401,7 +401,7 @@ mod tests {
         // (`adaptive_offered`, `background_offered` and `seasonal_reset_done` are other migrations' own changes, not part of this story)
         let mut changed: Vec<&str> = mine
             .iter()
-            .filter(|(k, v)| baseline.get(k.as_str()) != Some(*v) && !["adaptive_offered", "background_offered", "seasonal_reset_done"].contains(&k.as_str()))
+            .filter(|(k, v)| baseline.get(k.as_str()) != Some(*v) && !["adaptive_offered", "background_offered", "seasonal_reset_done", "cc_theme"].contains(&k.as_str()) && !k.starts_with("topbar_"))
             .map(|(k, _)| k.as_str())
             .collect();
         changed.sort_unstable();

@@ -1281,6 +1281,10 @@ pub struct Settings {
     pub seasonal_strip_seen: String,
     /// The decorations were turned off once in every file (`migrate`, 2026-12-14).
     pub seasonal_reset_done: bool,
+    /// The top bar was moved once to the mockup defaults (Pills, full widget set; `migrate`, 2026-12-17).
+    pub topbar_mockup_done: bool,
+    /// The template the bar had before that move (0 = none recorded).
+    pub topbar_template_prev: u8,
     pub show_toolbar: bool,
     pub show_statusbar: bool,
     /// Show the combined duration of selected video/audio files in the status bar. Off by default.
@@ -2189,6 +2193,8 @@ impl Default for Settings {
             seasonal_notice: String::new(),
             seasonal_strip_seen: String::new(),
             seasonal_reset_done: false,
+            topbar_mockup_done: false,
+            topbar_template_prev: 0,
             show_toolbar: true,
             show_statusbar: true,
             statusbar_media_duration: false,
@@ -2405,7 +2411,7 @@ impl Default for Settings {
             topbar_font: 0,
             topbar_clock24: true,
             topbar_date_gregorian: true,
-            topbar_date_jalali: false,
+            topbar_date_jalali: true,
             topbar_date_weekday: true,
             topbar_launchers: String::new(),
             topbar_w_launchers: 12,
@@ -2421,12 +2427,12 @@ impl Default for Settings {
             topbar_w_power: 0,
             topbar_w_taskview: 0,
             topbar_w_desktops: 11,
-            topbar_w_media: 0,
+            topbar_w_media: 15,
             topbar_w_volume: 0,
             topbar_w_wifi: 34,
             topbar_w_bluetooth: 0,
-            topbar_w_app: 0,
-            topbar_w_user: 0,
+            topbar_w_app: 14,
+            topbar_w_user: 13,
             topbar_notif_banners: false,
             topbar_notif_position: 0,
             topbar_notif_dnd: false,
@@ -2928,6 +2934,37 @@ impl Settings {
         if !self.seasonal_reset_done {
             self.seasonal_decor = false;
             self.seasonal_reset_done = true;
+        }
+        // The top bar follows the mockup (2026-12-17): once, every file gets the Pills template and the mockup's widget set; the old
+        // template is kept in `topbar_template_prev`. Changed again in Settings afterwards, it stays.
+        if !self.topbar_mockup_done {
+            self.topbar_template_prev = self.topbar_template + 1;
+            self.topbar_template = 1;
+            self.topbar_premium_glass = true;
+            self.cc_theme = 0;
+            self.topbar_clock24 = true;
+            self.topbar_date_gregorian = true;
+            self.topbar_date_jalali = true;
+            self.topbar_w_desktops = 11;
+            self.topbar_w_user = 13;
+            self.topbar_w_launchers = 12;
+            self.topbar_w_app = 14;
+            self.topbar_w_media = 15;
+            self.topbar_w_clock = 21;
+            self.topbar_w_cpu = 31;
+            self.topbar_w_ram = 32;
+            self.topbar_w_net = 33;
+            self.topbar_w_wifi = 34;
+            self.topbar_w_lang = 35;
+            self.topbar_w_battery = 36;
+            self.topbar_w_notify = 37;
+            self.topbar_w_quick = 38;
+            self.topbar_w_power = 0;
+            self.topbar_w_volume = 0;
+            self.topbar_w_bluetooth = 0;
+            self.topbar_w_taskview = 0;
+            self.topbar_w_lock = 0;
+            self.topbar_mockup_done = true;
         }
     }
 
