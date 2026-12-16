@@ -32,7 +32,7 @@ fn shape_of(width_px: i32, scale: f32, cfg: &Prefs) -> ([f32; 4], f32) {
 /// Brings one bar's glass in line with the setting. `shown` is false while the bar is put away (a full-screen app in front): the glass
 /// is detached then. Returns whether the glass is running behind the bar.
 pub(super) fn sync(hwnd: isize, width_px: i32, scale: f32, cfg: &Prefs, shown: bool) -> bool {
-    let want = cfg.premium && shown && !cfg.template.islands && crate::settings::glass_available();
+    let want = cfg.premium && shown && crate::settings::glass_available();
     let have = ATTACHED.with(|a| a.borrow().get(&hwnd).copied());
     if !want {
         if have.is_some() {
