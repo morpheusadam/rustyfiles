@@ -235,11 +235,17 @@ pub struct GlassEffects {
     /// Tone of the underlying `Style::Blur` bar in `0.0..=1.0` (`1.0` = dark Acrylic, `0.0` = light Acrylic; default `0.0`).
     /// Canonicalized to `0.0` when `blur_under == 0.0` so `Presented` equality never triggers redundant redraws.
     pub blur_under_dark: f32,
+    /// CSS recipe override `[blur sigma px, saturate, neutral, 0]`: blur 0 / saturate 0 keep the engine's own; neutral 1 leaves the tint,
+    /// luminance and contrast alone (the caller paints the tint on top). Default all zero: unchanged.
+    pub grade: [f32; 4],
+    /// Up to four glass regions `[x, y, w, h]` in window device px (w <= 0: unused). With at least one, the glass covers only these
+    /// rounded rectangles (the gaps between them stay clear) instead of the one shape. Default none.
+    pub islands: [[f32; 4]; 4],
 }
 
 impl Default for GlassEffects {
     fn default() -> Self {
-        Self { rim_edges: [1.0; 4], clip_rect: None, opacity: 1.0, acrylic: 0.0, blur_under: 0.0, blur_under_dark: 0.0 }
+        Self { rim_edges: [1.0; 4], clip_rect: None, opacity: 1.0, acrylic: 0.0, blur_under: 0.0, blur_under_dark: 0.0, grade: [0.0; 4], islands: [[0.0; 4]; 4] }
     }
 }
 
@@ -255,7 +261,9 @@ impl GlassEffects {
         } else {
             0.0
         };
-        Self { rim_edges, clip_rect, opacity, acrylic, blur_under, blur_under_dark }
+        let grade = self.grade.map(|v| if v.is_finite() { v.clamp(0.0, 200.0) } else { 0.0 });
+        let islands = self.islands.map(|r| if r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0 { r } else { [0.0; 4] });
+        Self { rim_edges, clip_rect, opacity, acrylic, blur_under, blur_under_dark, grade, islands }
     }
 }
 

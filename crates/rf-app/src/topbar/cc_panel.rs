@@ -81,6 +81,13 @@ fn host_g(cx: &mut App) -> &mut Host {
     cx.global_mut::<Host>()
 }
 
+/// Mirror of the panel's open flag that needs no app handle (the bar's Quick chip is drawn lit while it is open).
+static SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn is_shown() -> bool {
+    SHOWN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether the panel is showing now (the bar's timer trims memory only while it is shut).
 pub fn is_open(cx: &mut App) -> bool {
     host_g(cx).open
@@ -157,6 +164,7 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
     let top = mon.work.top + (MARGIN * scale).round() as i32;
     let Ok((w, h)) = win.update(cx, |p, window, cx| p.on_open(scale, right, top, hwnd, window, cx)) else { return };
     host_g(cx).open = true;
+    SHOWN.store(true, std::sync::atomic::Ordering::Relaxed);
     let rect = Rect::new(right - (w * scale).round() as i32, top, right, top + (h * scale).round() as i32);
     let dark = rf_win::accent::system_is_dark();
     cx.spawn(async move |cx| {
@@ -191,6 +199,7 @@ pub fn close(cx: &mut App) {
             return;
         }
         h.open = false;
+        SHOWN.store(false, std::sync::atomic::Ordering::Relaxed);
         h.closed_at = Some(Instant::now());
         h.close_seq += 1;
         (h.win, h.hwnd, h.close_seq)

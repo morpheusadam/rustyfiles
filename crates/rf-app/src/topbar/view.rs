@@ -45,6 +45,13 @@ pub(super) fn set_premium(on: bool, glass: bool) {
     GLASS_LIVE.store(on && glass, Ordering::Relaxed);
 }
 
+/// The island plates as the last frame laid them out (x, y, w, h in the bar window's logical px); the premium glass follows them.
+static PLATES: Mutex<Vec<[f32; 4]>> = Mutex::new(Vec::new());
+
+pub(super) fn plates() -> Vec<[f32; 4]> {
+    PLATES.lock().map(|p| p.clone()).unwrap_or_default()
+}
+
 fn premium() -> bool {
     PREMIUM.load(Ordering::Relaxed)
 }
@@ -212,16 +219,22 @@ impl TopBar {
 
     /// Puts a reading on its chip, when the template draws chips (`buttons`: the reading is a button for a Windows surface).
     fn chip(&self, el: AnyElement, button: bool) -> AnyElement {
+        self.chip_lit(el, button, false)
+    }
+
+    /// The same chip; `lit` is the mockup's `.act` state (the panel it opens is showing): fill .30 and an accent border at .45.
+    fn chip_lit(&self, el: AnyElement, button: bool, lit: bool) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         match self.tpl().chip {
             Some(c) if !button || c.buttons => div()
                 .h(px(c.height))
-                .px(px(c.pad))
+                .px(px(if button { 0.0 } else { c.pad }))
                 .flex()
                 .items_center()
                 .rounded(px(c.radius))
-                .bg(Template::wash(dark, c.fill).hsla())
-                .when(c.border > 0.0, |d| d.border_1().border_color(Template::wash(dark, c.border).hsla()))
+                .bg(Template::wash(dark, if lit && premium() { 0.30 } else { c.fill }).hsla())
+                .when(lit && premium(), |d| d.border_1().border_color(Tint::new(rf_win::accent::color(), 0.45).hsla()))
+                .when(!(lit && premium()) && c.border > 0.0, |d| d.border_1().border_color(Template::wash(dark, c.border).hsla()))
                 .relative()
                 .when(premium(), |d| d.child(div().absolute().top(px(0.)).left(px(c.radius.min(c.height / 2.0))).right(px(c.radius.min(c.height / 2.0))).h(px(1.)).bg(Tint::new(0xFFFFFF, 0.35).hsla())))
                 .child(el)
@@ -391,7 +404,7 @@ impl TopBar {
                 on_click(window, cx)
             })
             .child(self.bounce(id, glyph));
-        self.chip(button.into_any_element(), true)
+        self.chip_lit(button.into_any_element(), true, id == "topbar-quick" && super::cc_panel::is_shown())
     }
 
     /// One dot for each virtual desktop, the one in front drawn wider in the accent colour. A click goes to that desktop, the plus
@@ -592,6 +605,23 @@ impl TopBar {
             .when(tpl.outline > 0.0 && tpl.margin > 0.0, |d| d.border_1().border_color(line))
             .when(tpl.outline > 0.0 && tpl.margin == 0.0, |d| d.border_b_1().border_color(line))
             .when(tpl.shadow && !live, |d| d.shadow_lg())
+            .when(tpl.islands, |d| {
+                // (each plate tells where it is, for the glass behind it)
+                d.relative().child(
+                    canvas(
+                        |b, _, _| {
+                            if let Ok(mut p) = PLATES.lock() {
+                                p.push([f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)]);
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+            })
             .when(premium(), |d| {
                 // the soft top highlight inside the rim (mockup: inset 0 1px rgba(255,255,255,.08))
                 let r = tpl.radius.max(2.0);
@@ -769,6 +799,9 @@ impl TopBar {
         let dark = rf_win::accent::system_is_dark();
         let tpl = self.tpl();
         let plan = self.cfg.plan.clone();
+        if let Ok(mut p) = PLATES.lock() {
+            p.clear();
+        }
         let root = div()
             .size_full()
             .flex()

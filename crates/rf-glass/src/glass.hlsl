@@ -47,6 +47,9 @@ cbuffer CB : register(b0)
     float4 uClip;    // optional window-local clip rect [x0, y0, x1, y1] device px; x < 0 means unclipped
     float4 uEffect;  // x: overall opacity multiplier in 0..1 (default 1.0)  y: acrylic frosted-blur intensity in 0..1 (default 0.0)
                      // z: blur-bar underlay blend in 0..1 (default 0.0)  w: blur-bar underlay tone (1.0 = dark, 0.0 = light)
+    float4 uGrade;   // CSS recipe override  x: blur sigma CSS px (0 = the engine's)  y: saturate (0 = the engine's)  z: 1 = neutral grade (no lum/contrast/tint)
+                     // w: number of island rectangles (0 = the one shape)
+    float4 uIsl[4];  // island i: x, y, w, h in window device px
 };
 
 static const float IOR = 1.5;                                  // refraction index, constant in all three modes
@@ -340,6 +343,26 @@ float4 ApplyLens(uint i, float4 base, float2 pos)
     return o;
 }
 
+// The glass of several islands: the signed distance to the nearest island (negative inside, CSS px) and that island's normal.
+float IslandDist(float2 pxy, float s, float rad, out float2 nn)
+{
+    float best = 1.0e6;
+    nn = float2(0.0, 1.0);
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        float4 q = uIsl[i];
+        if (q.z > 0.0 && q.w > 0.0)
+        {
+            float2 hI = q.zw * (0.5 / s);
+            float2 pI = (pxy - (q.xy + q.zw * 0.5)) / s;
+            float2 nI;
+            float d = ShapeDist(pI, hI, min(rad, min(hI.x, hI.y)), nI);
+            if (d < best) { best = d; nn = nI; }
+        }
+    }
+    return best;
+}
+
 float4 PSGlass(float4 pos : SV_Position) : SV_Target
 {
     const float s = uShape.w;
@@ -366,6 +389,14 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
     float2 nE;                                      // outline: coverage, rim light and shadow use the outline's own centre (uSub.zw, zero in normal use); its normal is not used
     float2 pE = (pw - uSub.zw) / s;
     float DE = -ShapeDist(pE, h, r, nE);
+    // Islands: the glass is the union of the rounded rectangles, the gaps between them are clear.
+    [branch] if (uGrade.w > 0.5)
+    {
+        IslandDist(pos.xy, s, rO, n);
+        D = -IslandDist(pos.xy, s, r, nTrue);
+        DE = D;
+        nE = nTrue;
+    }
     // Per-edge rim intensity (default [1,1,1,1] = 1.0 everywhere; 0 along an edge dissolves its highlight, dark line, and edge bend).
     float wx = (nTrue.x < 0.0) ? uRimEdge.x : uRimEdge.z;
     float wy = (nTrue.y < 0.0) ? uRimEdge.y : uRimEdge.w;
@@ -375,7 +406,7 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
     // Smooth mode: a ramp one pixel wide centred on the contour (the pixel's covered share), so the outline has no steps.
     float shapeCov = (uExt.w > 0.5) ? saturate(DE * s * 2.0) : saturate(DE * s + 0.5);
     // A window: the system cuts the corners itself, to its own curve. Cutting them here too leaves the pixels between the two curves empty.
-    if (uOpt.x > 0.5) shapeCov = 1.0;
+    if (uOpt.x > 0.5 && uGrade.w < 0.5) shapeCov = 1.0;
     // Optional progressive clip rectangle (window device px; x < 0 disables). Applied to BOTH glass coverage and outer drop shadow.
     float clipCov = 1.0;
     if (uClip.x >= 0.0)
@@ -449,6 +480,7 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
         [branch] if (bu < 1.0 || ac > 0.0)
         {
             float sigmaCss = (ac > 0.0) ? lerp(uB.y, 20.0, ac) : uB.y;
+            if (uGrade.x > 0.0) sigmaCss = uGrade.x;
             float lod = SigmaToLod(sigmaCss * s) * edgeFrost;
             float3 k = float3(1.0 + uB.x, 1.0, 1.0 - uB.x);
             if (ac > 0.0 && uExt.w <= 0.5 && lod >= 0.5)
@@ -485,10 +517,11 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
 
             // STEP 4: saturation, then lum * contrast as one linear transfer (SVG feColorMatrix + feComponentTransfer, each clamped)
             // STEP 5: tint
-            float sat = uB.z;
+            float sat = (uGrade.y > 0.0) ? uGrade.y : uB.z;
             float lum = uB.w;
             float con = uC.x;
             float4 tint = uTint;
+            if (uGrade.z > 0.5) { lum = 1.0; con = 1.0; tint = float4(0.0, 0.0, 0.0, 0.0); }
             if (ac > 0.0)
             {
                 float acSat, acLum, acCon;

@@ -238,6 +238,10 @@ pub(super) struct Cb {
     /// Overall shader effect controls: x: opacity (default 1.0), y: acrylic intensity (default 0.0),
     /// z: blur-bar underlay blend in 0..1 (default 0.0), w: blur-bar underlay tone (1.0 = dark, 0.0 = light).
     pub effect: [f32; 4],
+    /// CSS recipe override: x blur sigma px, y saturate, z neutral grade, w island count (0 = the one shape).
+    pub grade: [f32; 4],
+    /// Island rectangles x, y, w, h in window device px.
+    pub isl: [[f32; 4]; 4],
 }
 
 /// One lens as the shader draws it. Device px relative to the glass.
@@ -875,6 +879,9 @@ impl Prepared {
         self.cb.rim_edge = effects.rim_edges;
         self.cb.clip = effects.clip_rect.unwrap_or([-1.0; 4]);
         self.cb.effect = [effects.opacity, effects.acrylic, effects.blur_under, effects.blur_under_dark];
+        let n = effects.islands.iter().filter(|r| r[2] > 0.0 && r[3] > 0.0).count() as f32;
+        self.cb.grade = [effects.grade[0], effects.grade[1], effects.grade[2], n];
+        self.cb.isl = effects.islands;
     }
 }
 
