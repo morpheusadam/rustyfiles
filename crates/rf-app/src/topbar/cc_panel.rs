@@ -26,6 +26,7 @@ use super::cc_panels::{BAR_H, BtPanel, SlidersSection, WifiPanel};
 use super::cc_theme::{SliderShape, ToggleShape, Tokens, v6};
 use super::cc_tiles::{self, Tile};
 use super::cc_widgets::{self, CcWidget, Ctx, Size};
+use super::motion;
 use crate::dock::look::{self, Tint};
 use crate::settings::Settings;
 
@@ -68,6 +69,8 @@ struct Host {
     hwnd: isize,
     open: bool,
     closed_at: Option<Instant>,
+    /// Bumped at every open and close: the task that puts the window away after the slide out sees a newer one and does nothing.
+    close_seq: u64,
 }
 impl Global for Host {}
 
@@ -136,6 +139,8 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
     let Some(mon) = clicked.or_else(rf_win::dock::primary_monitor) else { return };
     let scale = mon.scale();
     let fresh = host_g(cx).win.is_none();
+    // a slide out that is still running is called off: the panel is opened again where it is
+    host_g(cx).close_seq += 1;
     let (win, hwnd) = match host_g(cx).win {
         Some(w) => (w, host_g(cx).hwnd),
         None => {
@@ -180,15 +185,36 @@ fn open_panel(cx: &mut App, monitor: Option<isize>) {
 }
 
 pub fn close(cx: &mut App) {
-    let (win, hwnd) = {
+    let (win, hwnd, seq) = {
         let h = host_g(cx);
         if !h.open {
             return;
         }
         h.open = false;
         h.closed_at = Some(Instant::now());
-        (h.win, h.hwnd)
+        h.close_seq += 1;
+        (h.win, h.hwnd, h.close_seq)
     };
+    // with sliding panels the window stays up for the quick slide out (the panel is still its old self, only fading), then goes
+    let sliding = win.and_then(|w| w.update(cx, |p, _, cx| p.begin_exit(cx)).ok()).unwrap_or(false);
+    if !sliding {
+        finish_close(cx, win, hwnd);
+        return;
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(motion::OUT_MS + 30)).await;
+        cx.update(|cx| {
+            let h = host_g(cx);
+            if h.close_seq == seq && !h.open {
+                finish_close(cx, win, hwnd);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Puts the window away and lets the panel drop what it held.
+fn finish_close(cx: &mut App, win: Option<WindowHandle<Panel>>, hwnd: isize) {
     rf_win::dock::panel::hide(hwnd);
     if let Some(w) = win {
         let _ = w.update(cx, |p, window, cx| p.on_close(window, cx));
@@ -261,6 +287,12 @@ struct Panel {
     hwnd: isize,
     open: bool,
     session: u64,
+    /// Sliding panels (read when it opens), whether the slide out is running, and a counter that restarts it.
+    slide: bool,
+    exiting: bool,
+    exit_n: usize,
+    /// Counter of the detail views (restarts their slide in).
+    detail_n: usize,
     tiles: Vec<String>,
     widgets: Vec<(String, Box<dyn CcWidget>)>,
     /// Switch states as Windows reports them, filled after the open by a thread.
@@ -320,6 +352,10 @@ impl Panel {
             hwnd: 0,
             open: false,
             session: 0,
+            slide: false,
+            exiting: false,
+            exit_n: 0,
+            detail_n: 0,
             tiles: Vec::new(),
             widgets: Vec::new(),
             states: HashMap::new(),
@@ -409,14 +445,29 @@ impl Panel {
             }
         }));
         self.open = true;
+        self.exiting = false;
+        self.slide = crate::settings::animations() && s.topbar_slide_panels;
         self.session += 1;
         self.refresh(cx);
         self.tick(cx);
         self.size()
     }
 
+    /// Starts the slide out; false when the panel does not slide (it is put away at once).
+    fn begin_exit(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.slide || !self.open {
+            return false;
+        }
+        self.exiting = true;
+        self.exit_n += 1;
+        self.hold += 1;
+        cx.notify();
+        true
+    }
+
     fn on_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
+        self.exiting = false;
         self.hold += 1;
         self.want = None;
         if let Some(sl) = self.sliders.take() {
@@ -456,6 +507,7 @@ impl Panel {
     }
 
     fn build_detail(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.detail_n += 1;
         let (tk, dark) = (self.tk, self.dark);
         self.detail = Some(if id == "wifi" {
             let e = cx.new(|cx| WifiPanel::new(tk, window, cx));
@@ -1682,9 +1734,29 @@ impl Render for Panel {
                 .child("\u{2039}")
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_detail(window, cx)));
             root = root.child(back);
-            root = match d {
-                Detail::Wifi(e) => root.child(e.clone()),
-                Detail::Bt(e) => root.child(e.clone()),
+            let inner = match d {
+                Detail::Wifi(e) => e.clone().into_any_element(),
+                Detail::Bt(e) => e.clone().into_any_element(),
+            };
+            root = if self.slide && !self.exiting {
+                // the sub-panel slides in from the side while it fades in
+                root.child(
+                    div()
+                        .id("cc-detail")
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .child(inner)
+                        .with_animation(("cc-det", self.detail_n), Animation::new(Duration::from_millis(motion::IN_MS)), |el, t| {
+                            let (o, y) = motion::enter_frame(t);
+                            el.opacity(o).left(px(-y * motion::DETAIL_PX / motion::SLIDE_PX))
+                        }),
+                )
+            } else {
+                root.child(inner)
             };
         } else if self.adding {
             root = root.child(self.sheet(cx));
@@ -1796,7 +1868,21 @@ impl Render for Panel {
             root = root.child(c);
         }
         let root = root.relative();
-        if crate::settings::animations() {
+        if self.exiting {
+            // the slide out: quicker than the way in, then the window is put away (`close`)
+            root.with_animation(("cc-out", self.exit_n), Animation::new(Duration::from_millis(motion::OUT_MS)), |el, t| {
+                let (o, y) = motion::exit_frame(t);
+                el.opacity(o).top(px(y))
+            })
+            .into_any_element()
+        } else if self.slide {
+            // sliding panels: down from the bar with the mockup's spring
+            root.with_animation(("cc-in", self.session as usize), Animation::new(Duration::from_millis(motion::IN_MS)), |el, t| {
+                let (o, y) = motion::enter_frame(t);
+                el.opacity(o).top(px(y))
+            })
+            .into_any_element()
+        } else if crate::settings::animations() {
             // entry: fade in and slide down from the top edge (a window has no scale; the slide carries the spring feel)
             root.with_animation(("cc-in", self.session as usize), Animation::new(Duration::from_millis(v6::OPEN_MS)).with_easing(ease_out_quint()), |el, t| {
                 el.opacity(0.0 + t).top(px(-v6::OPEN_SLIDE * (1.0 - t)))
