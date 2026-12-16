@@ -3571,4 +3571,5 @@ pub const EN: &[(&str, &str)] = &[
     ("Bildirim sesi seç", "Choose a notification sound"),
     ("Ses dosyaları (WAV)", "Sound files (WAV)"),
     ("Telefon", "Phone"),
+    ("Uygulama sesleri", "App volumes"),
 ];

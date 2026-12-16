@@ -22,6 +22,11 @@ use crate::topbar::cc_theme::{SliderShape, Tokens, v6};
 /// How many rows the last open showed (the panel sizes its window from it before the displays have answered again).
 static LAST_ROWS: AtomicUsize = AtomicUsize::new(2);
 
+/// The chevron beside the master volume was pressed: the control centre opens the mixer detail.
+pub struct OpenMixer;
+
+impl EventEmitter<OpenMixer> for SlidersSection {}
+
 /// Which slider a drag belongs to (its row number).
 #[derive(Clone)]
 struct Drag(usize);
@@ -450,7 +455,25 @@ impl Render for SlidersSection {
         if self.audio_ok {
             let icon = if self.muted || self.volume <= 0.0 { L::VolumeOff } else if self.volume < 0.5 { L::Volume1 } else { L::Volume2 };
             let f = self.volume;
-            rows.push(self.slider(self.monitors.len(), icon, t!("Ana ses").to_string(), f, p, cx));
+            let vol = self.slider(self.monitors.len(), icon, t!("Ana ses").to_string(), f, p, cx);
+            // the mixer's door: a round chevron beside the slider (under the pill for the tall theme)
+            let door = div()
+                .id("ccp-mixer-open")
+                .size(px(32.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(p.module)
+                .cursor_pointer()
+                .child(Icon::new(L::ChevronRight).size(px(16.)).text_color(p.text))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenMixer)));
+            if t.slider == SliderShape::TallPill {
+                rows.push(v_flex().gap(px(t.gap / 2.0)).items_center().child(vol).child(door).into_any_element());
+            } else {
+                rows.push(h_flex().w_full().gap(px(8.)).items_center().child(div().flex_1().min_w_0().child(vol)).child(door).into_any_element());
+            }
         }
         if t.slider == SliderShape::TallPill {
             h_flex().gap(px(t.gap)).justify_center().children(rows)

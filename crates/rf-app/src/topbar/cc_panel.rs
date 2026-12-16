@@ -22,7 +22,7 @@ use rf_win::sysstatus::media::{self, MediaSession, Transport};
 
 use super::cc_edit::{self as ed, Over};
 use super::cc_layout::{self as lay, Plan};
-use super::cc_panels::{BAR_H, BtPanel, SlidersSection, WifiPanel};
+use super::cc_panels::{BAR_H, BtPanel, MixerPanel, OpenMixer, SlidersSection, WifiPanel};
 use super::cc_theme::{SliderShape, ToggleShape, Tokens, v6};
 use super::cc_tiles::{self, Tile};
 use super::cc_widgets::{self, CcWidget, Ctx, Size};
@@ -199,6 +199,7 @@ pub fn close(cx: &mut App) {
 enum Detail {
     Wifi(Entity<WifiPanel>),
     Bt(Entity<BtPanel>),
+    Mixer(Entity<MixerPanel>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -401,6 +402,15 @@ impl Panel {
             }
         })
         .detach();
+        // the chevron beside the volume asks for the mixer detail (built at the next draw, like a long press on Wi-Fi)
+        cx.subscribe(&sl, |this, _, _: &OpenMixer, cx| {
+            if this.open && !this.editing && !this.adding && this.detail.is_none() {
+                this.want = Some("mixer");
+                this.apply_size(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         self.sliders = Some(sl);
         let now = self.now.clone();
         self.media = Some(media::subscribe(move |snap| {
@@ -443,6 +453,7 @@ impl Panel {
         match self.detail.take() {
             Some(Detail::Wifi(e)) => e.update(cx, |w, cx| w.on_close(window, cx)),
             Some(Detail::Bt(e)) => e.update(cx, |b, cx| b.on_close(cx)),
+            Some(Detail::Mixer(e)) => e.update(cx, |m, cx| m.on_close(cx)),
             None => {}
         }
     }
@@ -464,6 +475,13 @@ impl Panel {
                 w.on_open(cx);
             });
             Detail::Wifi(e)
+        } else if id == "mixer" {
+            let e = cx.new(|cx| MixerPanel::new(tk, cx));
+            e.update(cx, |m, cx| {
+                m.set_dark(dark, cx);
+                m.on_open(cx);
+            });
+            Detail::Mixer(e)
         } else {
             let e = cx.new(|cx| BtPanel::new(tk, cx));
             e.update(cx, |b, cx| {
@@ -1685,6 +1703,7 @@ impl Render for Panel {
             root = match d {
                 Detail::Wifi(e) => root.child(e.clone()),
                 Detail::Bt(e) => root.child(e.clone()),
+                Detail::Mixer(e) => root.child(e.clone()),
             };
         } else if self.adding {
             root = root.child(self.sheet(cx));
