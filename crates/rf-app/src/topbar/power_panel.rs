@@ -13,6 +13,7 @@ use gpui_kit::*;
 use rf_win::dock::layout::Rect;
 use rf_win::dock::power::{Action, perform};
 
+use super::motion;
 use super::template;
 use crate::dock::look::{self, Tint};
 use crate::t;
@@ -108,7 +109,11 @@ fn open(cx: &mut App, monitor: Option<isize>) {
     };
     host(cx).win = Some(win);
     let dark = rf_win::accent::system_is_dark();
-    let _ = win.update(cx, |p, _, _| p.dark = dark);
+    let slide = motion::slide_on();
+    let _ = win.update(cx, |p, _, _| {
+        p.dark = dark;
+        p.slide = slide;
+    });
     cx.spawn(async move |cx| {
         rf_win::window::set_dark_mode(hwnd, dark);
         rf_win::dock::panel::show_at(hwnd, rect);
@@ -132,7 +137,7 @@ fn open(cx: &mut App, monitor: Option<isize>) {
     .detach();
 }
 
-/// Puts the panel away and destroys its window.
+/// Puts the panel away and destroys its window. With sliding panels the window first slides up and fades (a quick exit), then goes.
 pub fn close(cx: &mut App) {
     let win = {
         let h = host(cx);
@@ -140,10 +145,25 @@ pub fn close(cx: &mut App) {
         h.win.take()
     };
     let Some(win) = win else { return };
-    // gone at once (the exit has no animation); the window itself is removed once the current event is over
-    let _ = win.update(cx, |_, window, _| rf_win::dock::panel::hide(crate::look::window::hwnd_of(window)));
-    cx.defer(move |cx| {
-        let _ = win.update(cx, |_, window, _| window.remove_window());
+    // the host no longer holds it, so a press of the button during the exit is the ignored re-press (REOPEN_GUARD), never a second toggle
+    let sliding = win.update(cx, |p, _, cx| p.begin_exit(cx)).unwrap_or(false);
+    if sliding {
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(Duration::from_millis(motion::OUT_MS + 30)).await;
+            cx.update(|cx| remove(cx, win));
+        })
+        .detach();
+    } else {
+        // gone at once; the window itself is removed once the current event is over
+        let _ = win.update(cx, |_, window, _| rf_win::dock::panel::hide(crate::look::window::hwnd_of(window)));
+        cx.defer(move |cx| remove(cx, win));
+    }
+}
+
+fn remove(cx: &mut App, win: WindowHandle<PowerPanel>) {
+    let _ = win.update(cx, |_, window, _| {
+        rf_win::dock::panel::hide(crate::look::window::hwnd_of(window));
+        window.remove_window();
     });
 }
 
@@ -206,6 +226,9 @@ struct PowerPanel {
     session: usize,
     dark: bool,
     opened: Instant,
+    /// Sliding panels (read when it opens), and whether the slide out is running.
+    slide: bool,
+    exiting: bool,
     /// The button that was pressed once and waits for its second press, and which wait that is (a late timer must not clear a newer one).
     armed: Option<Pw>,
     arm: usize,
@@ -220,7 +243,17 @@ impl PowerPanel {
                 cx.defer(close);
             }
         });
-        PowerPanel { focus: cx.focus_handle(), session, dark: true, opened: Instant::now(), armed: None, arm: 0, _watch: watch }
+        PowerPanel { focus: cx.focus_handle(), session, dark: true, opened: Instant::now(), slide: false, exiting: false, armed: None, arm: 0, _watch: watch }
+    }
+
+    /// Starts the slide out; false when the panel does not slide.
+    fn begin_exit(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.slide || self.exiting {
+            return false;
+        }
+        self.exiting = true;
+        cx.notify();
+        true
     }
 
     fn press(&mut self, p: Pw, cx: &mut Context<Self>) {
@@ -308,6 +341,38 @@ impl Render for PowerPanel {
         let dark = self.dark;
         let (fill, line) = if dark { (Tint::new(0x1C1E2A, 0.86), Tint::new(0xFFFFFF, 0.14)) } else { (Tint::new(0xF6F6F8, 0.92), Tint::new(0x000000, 0.10)) };
         let buttons: Vec<AnyElement> = Pw::ALL.iter().map(|p| self.button(*p, cx)).collect();
+        let card = div()
+            .w_full()
+            .h_full()
+            .p(px(PAD))
+            .flex()
+            .items_start()
+            .gap(px(GAP))
+            .rounded(px(20.))
+            .bg(fill.hsla())
+            .border_1()
+            .border_color(line.hsla())
+            .children(buttons);
+        let card = if self.exiting {
+            card.relative()
+                .with_animation(("power-out", self.session), Animation::new(Duration::from_millis(motion::OUT_MS)), |el, t| {
+                    let (o, y) = motion::exit_frame(t);
+                    el.opacity(o).top(px(y))
+                })
+                .into_any_element()
+        } else if self.slide {
+            card.relative()
+                .with_animation(("power-in", self.session), Animation::new(Duration::from_millis(motion::IN_MS)), |el, t| {
+                    let (o, y) = motion::enter_frame(t);
+                    el.opacity(o).top(px(y))
+                })
+                .into_any_element()
+        } else {
+            card.with_animation(("power-in", self.session), Animation::new(Duration::from_millis(IN_MS)).with_easing(spring), |el, t| {
+                el.opacity(t.clamp(0.0, 1.0)).ml(px(40. * (1.0 - t)))
+            })
+            .into_any_element()
+        };
         div()
             .id("power-root")
             .size_full()
@@ -324,23 +389,7 @@ impl Render for PowerPanel {
                     cx.defer(close);
                 }
             }))
-            .child(
-                div()
-                    .w_full()
-                    .h_full()
-                    .p(px(PAD))
-                    .flex()
-                    .items_start()
-                    .gap(px(GAP))
-                    .rounded(px(20.))
-                    .bg(fill.hsla())
-                    .border_1()
-                    .border_color(line.hsla())
-                    .children(buttons)
-                    .with_animation(("power-in", self.session), Animation::new(Duration::from_millis(IN_MS)).with_easing(spring), |el, t| {
-                        el.opacity(t.clamp(0.0, 1.0)).ml(px(40. * (1.0 - t)))
-                    }),
-            )
+            .child(card)
     }
 }
 

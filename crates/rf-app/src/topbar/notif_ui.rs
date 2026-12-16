@@ -107,6 +107,12 @@ struct Host {
     cwin: Option<(WindowHandle<CenterView>, isize)>,
     copen: bool,
     cclosed_at: Option<Instant>,
+    /// Sliding panels (read when the Center opens), whether its slide out is running, a counter that restarts either slide, and one
+    /// bumped at every open and close (the task that puts the window away after the slide out sees a newer one and does nothing).
+    c_slide: bool,
+    c_exiting: bool,
+    c_anim_n: usize,
+    c_seq: u64,
     c_expanded: HashSet<String>,
     /// Where the Center sits: right edge, top, in device px, and the monitor's scale.
     c_anchor: Option<(i32, i32, f32)>,
@@ -1013,6 +1019,8 @@ fn open_center(cx: &mut App, monitor: Option<isize>) {
     let Some(mon) = monitor_for(monitor) else { return };
     let scale = mon.scale();
     let fresh = host(cx).cwin.is_none();
+    let slide = super::motion::slide_on();
+    host(cx).c_slide = slide;
     let (win, hwnd) = match host(cx).cwin {
         Some(c) => c,
         None => {
@@ -1041,6 +1049,9 @@ fn open_center(cx: &mut App, monitor: Option<isize>) {
         let h = host(cx);
         h.scale = scale;
         h.copen = true;
+        h.c_exiting = false;
+        h.c_anim_n += 1;
+        h.c_seq += 1;
         h.model.center_open = true;
         h.model.mark_all_read();
         h.c_anchor = Some((mon.work.right - (MARGIN * scale).round() as i32, mon.work.top + (MARGIN * scale).round() as i32, scale));
@@ -1073,7 +1084,7 @@ fn place_center(cx: &mut App, fresh: bool) {
 }
 
 pub fn close_center(cx: &mut App) {
-    let hwnd = {
+    let (hwnd, seq, slide) = {
         let h = host(cx);
         if !h.copen {
             return;
@@ -1082,11 +1093,32 @@ pub fn close_center(cx: &mut App) {
         h.model.center_open = false;
         h.cclosed_at = Some(Instant::now());
         h.c_expanded.clear();
-        h.cwin.map(|c| c.1)
+        h.c_seq += 1;
+        let slide = h.c_slide && h.cwin.is_some();
+        if slide {
+            h.c_exiting = true;
+            h.c_anim_n += 1;
+        }
+        (h.cwin.map(|c| c.1), h.c_seq, slide)
     };
-    if let Some(hwnd) = hwnd {
+    let Some(hwnd) = hwnd else { return };
+    if !slide {
         rf_win::dock::panel::hide(hwnd);
+        return;
     }
+    // the quick slide out, then the window is put away (unless the Center was opened again meanwhile)
+    cx.refresh_windows();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(super::motion::OUT_MS + 30)).await;
+        cx.update(|cx| {
+            let h = host(cx);
+            if h.c_seq == seq && !h.copen {
+                h.c_exiting = false;
+                rf_win::dock::panel::hide(hwnd);
+            }
+        });
+    })
+    .detach();
 }
 
 struct CenterView {
@@ -1147,6 +1179,10 @@ impl Render for CenterView {
         let (groups, expanded, access, (_, list_h, content_h)) = {
             let h = host(cx);
             (h.model.groups(), h.c_expanded.clone(), h.model.access, center_height(h))
+        };
+        let (slide, exiting, anim_n) = {
+            let h = host(cx);
+            (h.c_slide, h.c_exiting, h.c_anim_n)
         };
         let m = &CENTER_M;
         let mut list = div().flex().flex_col().gap(px(C_GROUP_GAP)).w(px(m.w));
@@ -1234,7 +1270,7 @@ impl Render for CenterView {
             )
         });
         let _ = CRIT;
-        glass(32.0, 0.80)
+        let root = glass(32.0, 0.80)
             .id("c-root")
             .track_focus(&self.focus)
             .size_full()
@@ -1256,6 +1292,23 @@ impl Render for CenterView {
                     .child(header)
                     .child(scroller)
                     .children(footer),
-            )
+            );
+        if exiting {
+            root.relative()
+                .with_animation(("c-out", anim_n), Animation::new(Duration::from_millis(super::motion::OUT_MS)), |el, t| {
+                    let (o, y) = super::motion::exit_frame(t);
+                    el.opacity(o).top(px(y))
+                })
+                .into_any_element()
+        } else if slide {
+            root.relative()
+                .with_animation(("c-in", anim_n), Animation::new(Duration::from_millis(super::motion::IN_MS)), |el, t| {
+                    let (o, y) = super::motion::enter_frame(t);
+                    el.opacity(o).top(px(y))
+                })
+                .into_any_element()
+        } else {
+            root.into_any_element()
+        }
     }
 }

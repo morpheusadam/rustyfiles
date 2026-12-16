@@ -24,6 +24,7 @@ mod cc_widgets;
 pub(crate) mod config;
 mod extra;
 mod jalali;
+mod motion;
 mod power_panel;
 mod premium;
 pub(crate) mod notif;
