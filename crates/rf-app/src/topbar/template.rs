@@ -12,10 +12,10 @@ pub const POWER: u32 = 0xFF8A8A;
 
 /// Premium glass tokens (mockup section 3, Glass): bar outline, top highlight, chip wash and border, the accent glow of a hovered
 /// button, the share of the template's fill kept while the engine's glass is behind the bar, and the fade-in at start (ms).
-pub const PREMIUM_OUTLINE: f32 = 0.12;
+pub const PREMIUM_OUTLINE: f32 = 0.22;
 pub const PREMIUM_HIGHLIGHT: f32 = 0.08;
-pub const PREMIUM_CHIP_FILL: f32 = 0.06;
-pub const PREMIUM_CHIP_BORDER: f32 = 0.06;
+pub const PREMIUM_CHIP_FILL: f32 = 0.12;
+pub const PREMIUM_CHIP_BORDER: f32 = 0.0;
 pub const PREMIUM_HOVER_GLOW: f32 = 0.16;
 pub const PREMIUM_FILL_SHARE: f32 = 0.45;
 pub const PREMIUM_FADE_MS: u64 = 380;
@@ -100,7 +100,7 @@ const PILLS: Template = Template {
     fill: (0x181A22, 0.55),
     outline: 0.07,
     shadow: false,
-    chip: Some(Chip { height: 26.0, pad: 8.0, radius: 8.0, fill: 0.07, border: 0.06, buttons: true }),
+    chip: Some(Chip { height: 26.0, pad: 10.0, radius: 18.0, fill: 0.12, border: 0.0, buttons: true }),
     gap: 6.0,
     pad_x: 6.0,
     islands: false,
@@ -121,7 +121,7 @@ const GLASS: Template = Template {
     fill: (0x1A1C26, 0.58),
     outline: 0.12,
     shadow: true,
-    chip: Some(Chip { height: 28.0, pad: 7.0, radius: 8.0, fill: 0.06, border: 0.0, buttons: false }),
+    chip: Some(Chip { height: 28.0, pad: 8.0, radius: 18.0, fill: 0.12, border: 0.0, buttons: false }),
     gap: 6.0,
     pad_x: 12.0,
     islands: false,
@@ -185,7 +185,7 @@ impl Template {
         self.shadow = self.shadow || self.margin > 0.0;
         self.chip = match self.chip {
             Some(c) => Some(Chip { fill: c.fill.max(PREMIUM_CHIP_FILL), border: c.border.max(PREMIUM_CHIP_BORDER), ..c }),
-            None if self.icons => Some(Chip { height: (self.height - 10.0).clamp(20.0, 28.0), pad: 7.0, radius: 8.0, fill: PREMIUM_CHIP_FILL, border: PREMIUM_CHIP_BORDER, buttons: false }),
+            None if self.icons => Some(Chip { height: (self.height - 10.0).clamp(20.0, 28.0), pad: 8.0, radius: 18.0, fill: PREMIUM_CHIP_FILL, border: PREMIUM_CHIP_BORDER, buttons: false }),
             None => None,
         };
         self

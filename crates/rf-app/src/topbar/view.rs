@@ -222,6 +222,8 @@ impl TopBar {
                 .rounded(px(c.radius))
                 .bg(Template::wash(dark, c.fill).hsla())
                 .when(c.border > 0.0, |d| d.border_1().border_color(Template::wash(dark, c.border).hsla()))
+                .relative()
+                .when(premium(), |d| d.child(div().absolute().top(px(0.)).left(px(c.radius.min(c.height / 2.0))).right(px(c.radius.min(c.height / 2.0))).h(px(1.)).bg(Tint::new(0xFFFFFF, 0.35).hsla())))
                 .child(el)
                 .into_any_element(),
             _ => el,
@@ -576,10 +578,8 @@ impl TopBar {
         let line = Template::wash(dark, tpl.outline).hsla();
         // over the engine's glass the plate only tints it; without the glass it keeps the template's own opacity
         let live = GLASS_LIVE.load(Ordering::Relaxed);
-        let mut fill = tpl.fill_tint(dark);
-        if live {
-            fill.alpha *= template::PREMIUM_FILL_SHARE;
-        }
+        // mockup recipe: rgba(20,24,40,.35) under a white .14 -> .05 gradient
+        let fill = if live && premium() { Tint::new(0x141828, 0.35) } else { tpl.fill_tint(dark) };
         let fill = fill.hsla();
         div()
             .h(px(self.cfg.height))
@@ -595,7 +595,12 @@ impl TopBar {
             .when(premium(), |d| {
                 // the soft top highlight inside the rim (mockup: inset 0 1px rgba(255,255,255,.08))
                 let r = tpl.radius.max(2.0);
-                d.relative().child(div().absolute().top(px(0.)).left(px(r)).right(px(r)).h(px(1.)).bg(Template::wash(dark, template::PREMIUM_HIGHLIGHT).hsla()))
+                let white = |a: f32| Tint::new(0xFFFFFF, a).hsla();
+                d.relative()
+                    .child(div().absolute().top_0().left_0().size_full().rounded(px(tpl.radius)).bg(linear_gradient(180., linear_color_stop(white(0.14), 0.), linear_color_stop(white(0.05), 1.))))
+                    .child(div().absolute().top(px(0.)).left(px(r)).right(px(r)).h(px(1.5)).bg(white(0.55)))
+                    .child(div().absolute().bottom(px(0.)).left(px(r)).right(px(r)).h(px(1.)).bg(white(0.12)))
+                    .child(div().absolute().left(px(0.)).top(px(r)).bottom(px(r)).w(px(1.)).bg(white(0.14)))
             })
     }
 }
