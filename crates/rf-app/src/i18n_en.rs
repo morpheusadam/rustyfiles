@@ -1,6 +1,15 @@
 //! English translations: (Turkish source string, English). Generated table; keep keys unique.
 
 pub const EN: &[(&str, &str)] = &[
+    ("Başlatıcı düğmesi için dosya seç", "Pick a file for a launcher button"),
+    ("Programlar, kısayollar ve betikler", "Programs, shortcuts and scripts"),
+    ("Bir yol yazın", "Type a path"),
+    ("Başlatıcı düğmesi ekle", "Add a launcher button"),
+    ("C:\\Programlar\\uygulama.exe", "C:\\Programs\\app.exe"),
+    ("Dosya seç…", "Pick a file…"),
+    ("Henüz düğme yok.", "No buttons yet."),
+    ("Başlatıcı düğmeleri", "Launcher buttons"),
+    ("Üst çubuğun solundaki düğmeler: ekleyin, sıralayın, kaldırın.", "The buttons on the left of the top bar: add, reorder, remove."),
     ("Sistem özniteliği", "System attribute"),
     ("Aranacak metin", "Text to find"),
     ("Yerine yazılacak", "Replace with"),

@@ -21,7 +21,7 @@ mod cc_tiles;
 mod cc_theme;
 #[allow(dead_code)]
 mod cc_widgets;
-mod config;
+pub(crate) mod config;
 mod extra;
 mod jalali;
 mod power_panel;
