@@ -508,37 +508,24 @@ impl SlidersSection {
         let at = move |x: f32, b: Bounds<Pixels>| fraction_at(x, f32::from(b.left()) + th / 2.0, (f32::from(b.size.width) - th).max(1.0), false);
         let fill = pp.accent;
 
-        // the fill runs to the thumb: its width is a share of the lane, which is the pill less one thumb
-        let thumb = div()
-            .absolute()
-            .top(px(4.))
-            .left(px(4.))
-            .size(px(th - 8.))
-            .rounded_full()
-            .bg(tk::thumb())
-            .border_1()
-            .border_color(pp.border);
+        // The fill is one rounded bar from the left edge to the thumb; its width is worked out from the pill's measured width (the
+        // clip of an `overflow_hidden` parent is a rectangle, so it cannot be left to round the ends).
+        let w = if pill_w > 1.0 { pill_w } else { super::super::cc_layout::INNER_W };
+        let fill_w = th + frac.clamp(0.0, 1.0) * (w - th);
+        let thumb = div().absolute().top(px(4.)).right(px(4.)).size(px(th - 8.)).rounded_full().bg(tk::thumb()).border_1().border_color(pp.border);
         let lane = div()
             .absolute()
             .top_0()
             .left_0()
-            .size_full()
-            .flex()
-            .pr(px(th))
+            .h_full()
+            .w(px(fill_w))
+            .rounded_full()
+            .bg(fill)
             .when(muted, |d| d.opacity(0.45))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .w_full()
-                    .h_full()
-                    .child(div().h_full().w(relative(frac)).bg(fill))
-                    .child(div().relative().flex_none().size(px(th)).rounded_full().bg(fill).child(thumb)),
-            );
+            .child(thumb);
         let pill = div()
             .relative()
             .size_full()
-            .overflow_hidden()
             .rounded_full()
             .bg(pp.pressed)
             .child(lane)
@@ -618,7 +605,6 @@ impl SlidersSection {
             .child(format!("{pct}%"));
         // the bubble stands above the thumb while it moves and fades after the last change
         let hud = self.hud.filter(|h| h.0 == row).map(|(_, fading)| {
-            let w = if pill_w > 1.0 { pill_w } else { super::super::cc_layout::INNER_W };
             let x = th / 2.0 + frac * (w - th);
             let bubble = div()
                 .px(px(12.))
