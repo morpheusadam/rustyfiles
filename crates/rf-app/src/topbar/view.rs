@@ -185,16 +185,16 @@ fn lifted_chip(content: AnyElement, left: Pixels, top: Pixels) -> AnyElement {
     let paint = canvas(
         |_, _, _| {},
         |b, _, window, _| {
-            let fill = |pts: &[Point<Pixels>], c: Hsla| {
+            fn fill(window: &mut Window, pts: &[Point<Pixels>], c: Hsla) {
                 let mut p = PathBuilder::fill();
                 p.add_polygon(pts, true);
                 if let Ok(path) = p.build() {
                     window.paint_path(path, c);
                 }
-            };
+            }
             // the shadow (0 18px 30px rgba(0,0,0,.65)), layered since GPUI has no blur here
             for (i, a) in [0.05f32, 0.07, 0.10, 0.14].into_iter().enumerate() {
-                fill(&tilted(b, 18.0, -3.0, 1.05 + 0.10 * (3 - i) as f32 / 3.0, 12.0 + 3.0 * i as f32), Tint::new(0x000000, a).hsla());
+                fill(window, &tilted(b, 18.0, -3.0, 1.05 + 0.10 * (3 - i) as f32 / 3.0, 12.0 + 3.0 * i as f32), Tint::new(0x000000, a).hsla());
             }
             let ring = |pts: Vec<Point<Pixels>>, c: Hsla, wd: f32, window: &mut Window| {
                 let mut p = PathBuilder::stroke(px(wd));
@@ -204,7 +204,7 @@ fn lifted_chip(content: AnyElement, left: Pixels, top: Pixels) -> AnyElement {
                 }
             };
             ring(tilted(b, 18.0, -3.0, 1.05 + 2.0 / f32::from(b.size.height), 0.0), Tint::new(template::ACCENT, 1.0).hsla(), 1.0, window);
-            fill(&tilted(b, 18.0, -3.0, 1.05, 0.0), Tint::new(0x465278, 0.97).hsla());
+            fill(window, &tilted(b, 18.0, -3.0, 1.05, 0.0), Tint::new(0x465278, 0.97).hsla());
             ring(tilted(b, 18.0, -3.0, 1.05, 0.0), Tint::new(0xFFFFFF, 0.4).hsla(), 1.0, window);
         },
     )
@@ -986,7 +986,7 @@ impl TopBar {
             side = side.child(el);
             if demo_edit() && zone == 2 && w == Widget::Cpu {
                 // the mockup's drop line: 3 px wide, the bar's height, accent with a glow
-                side = side.child(div().flex_none().w(px(3.)).h(px(36.)).mx(px(-1.)).mt(px(-6.)).rounded(px(2.)).bg(rgb(template::ACCENT)).shadow(vec![BoxShadow { color: Tint::new(template::ACCENT, 0.9).hsla(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.) }]));
+                side = side.child(div().flex_none().w(px(3.)).h(px(36.)).mx(px(-1.)).mt(px(-6.)).rounded(px(2.)).bg(rgb(template::ACCENT)).shadow(vec![BoxShadow { color: Tint::new(template::ACCENT, 0.9).hsla(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false }]));
             }
         }
         if zone == 0 {
