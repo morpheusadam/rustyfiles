@@ -19,7 +19,7 @@ use gpui_kit::*;
 use crate::glass_watch::{self, PopupGlass};
 use crate::liquid::{self, Glide};
 use crate::t;
-use crate::theme::{self, Palette};
+use crate::theme::Palette;
 
 /// More options than this: a search box on top.
 pub const SEARCH_FROM: usize = 10;
@@ -105,7 +105,7 @@ fn field(id: impl Into<SharedString>, p: &Palette, label: impl Into<SharedString
             L::ChevronDown,
         )
     } else {
-        (base.px_3().rounded(theme::RADIUS_SM).bg(p.hover).border_1().border_color(p.border).hover(|s| s.border_color(p.text_tertiary)), L::ChevronsUpDown)
+        (base.px_3().rounded(px(height / 2.)).bg(p.pressed).hover(|s| s.bg(p.selection)), L::ChevronDown)
     };
     field
         .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.into()))

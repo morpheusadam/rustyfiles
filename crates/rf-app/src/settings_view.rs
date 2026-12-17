@@ -650,29 +650,26 @@ pub(crate) fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, toggle: im
     let track: AnyElement = if p.liquid {
         crate::liquid::switch_track(id, p, on, false, toggle)
     } else {
-        let knob = if on { p.accent_text } else { p.text_secondary };
+        // iOS-style: 46x28 pill, 22 px white knob, green when on
+        let green: Hsla = rgb(0x30d158).into();
+        let off: Hsla = if p.dark { hsla(0., 0., 1., 0.18) } else { hsla(0., 0., 0., 0.18) };
         h_flex()
             .id(id)
-            .w(px(40.))
-            .h(px(20.))
+            .w(px(46.))
+            .h(px(28.))
             .px(px(3.))
             .items_center()
             .rounded_full()
-            .border_1()
+            .cursor_pointer()
             // Tab reaches the switch, Enter / Space flips it
             .tab_index(0)
-            .when(on, |d| d.bg(p.accent).border_color(p.accent).justify_end())
-            .when(!on, |d| d.border_color(p.text_secondary).hover(|s| s.bg(p.hover)))
-            .child(div().size(px(12.)).rounded_full().bg(knob))
+            .when(on, |d| d.bg(green).justify_end())
+            .when(!on, |d| d.bg(off).hover(|s| s.bg(p.pressed)))
+            .child(div().size(px(22.)).rounded_full().bg(hsla(0., 0., 1., 1.)))
             .on_click(move |_, window, cx| toggle(window, cx))
             .into_any_element()
     };
-    h_flex()
-        .gap_3()
-        .items_center()
-        .child(div().text_sm().text_color(p.text_secondary).child(if on { t!("Açık") } else { t!("Kapalı") }))
-        .child(track)
-        .into_any_element()
+    h_flex().items_center().child(track).into_any_element()
 }
 
 /// Switch bound to a boolean setting.
@@ -877,7 +874,7 @@ pub(crate) fn card_body_marked(p: &Palette, icon: L, title: SharedString, experi
     note_setting(&title, desc.as_deref());
     let marked = title.clone();
     let row = h_flex()
-        .min_h(px(64.))
+        .min_h(px(60.))
         .px_4()
         .py_3()
         .gap_x_4()
@@ -888,10 +885,19 @@ pub(crate) fn card_body_marked(p: &Palette, icon: L, title: SharedString, experi
             // (the picture and the words stay together: it is the control that wraps)
             h_flex()
                 .flex_1()
-                .min_w(px(WORDS_MIN + 34.))
-                .gap_4()
+                .min_w(px(WORDS_MIN + 48.))
+                .gap_3()
                 .items_center()
-                .child(Icon::new(icon).size(px(18.)).flex_shrink_0().text_color(p.text))
+                .child(
+                    h_flex()
+                        .size(px(32.))
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(9.))
+                        .bg(p.pressed)
+                        .child(Icon::new(icon).size(px(17.)).text_color(p.text)),
+                )
                 .child(
                     v_flex()
                         .flex_1()
@@ -912,7 +918,8 @@ pub(crate) fn card_body_marked(p: &Palette, icon: L, title: SharedString, experi
 }
 
 pub(crate) fn shell(p: &Palette) -> Div {
-    v_flex().w_full().rounded(theme::RADIUS).bg(p.hover).border_1().border_color(p.border)
+    // glass card: translucent fill, hairline border, 14 px corners (mockup list radius)
+    v_flex().w_full().rounded(px(14.)).bg(p.tile_bg).border_1().border_color(p.border).overflow_hidden()
 }
 
 /// One setting row.
@@ -1161,7 +1168,7 @@ pub(crate) fn section(p: &Palette, title: &str) -> AnyElement {
     if CURRENT_PART.with(|c| c.get()).is_some_and(|sub| heading_repeats(title, crate::i18n::t(nav::info(sub).shown_name()))) {
         return div().into_any_element();
     }
-    div().pt_5().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()).into_any_element()
+    div().pt_6().pb_1().px_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_secondary).child(title.to_uppercase()).into_any_element()
 }
 
 fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&str>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
@@ -1236,8 +1243,9 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         nav = nav.child(
             h_flex()
                 .id(("set-nav", i))
-                .h(px(36.))
+                .h(px(40.))
                 .when(!strip, |d| d.px_3())
+                .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
                 .when(strip, |d| {
                     let tip: SharedString = crate::i18n::t(label).into();
                     d.justify_center().tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
@@ -1403,7 +1411,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                             .pb_8()
                             .gap_2()
                             .children(path)
-                            .child(div().pb_2().text_xl().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .child(div().pb_3().text_2xl().font_weight(FontWeight::SEMIBOLD).child(title))
                             .children(body),
                     ),
                 )
