@@ -12,30 +12,30 @@ use crate::t;
 const MEDIA_CHARS: usize = 28;
 
 impl TopBar {
-    /// A music note, the shortened "Title – Artist" (the whole line in its tooltip) and previous / play-pause / next. None: nothing is playing.
+    /// The media chip of the mockup: previous / play-pause / next, then "**Title** - Artist" (the whole line in its tooltip). None: nothing is playing.
     pub(super) fn media_widget(&self) -> Option<AnyElement> {
         let m = self.media.clone()?;
         let full = m.full();
-        let (glyph, tip) = if m.playing { ("\u{E769}", t!("Duraklat")) } else { ("\u{E768}", t!("Oynat")) };
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.))
-                .child(div().mr(px(4.)).font_family(crate::icons::windows_theme_font_family()).text_size(px(self.cfg.font + 3.0)).child("\u{E8D6}"))
-                .child(
-                    div()
-                        .id("topbar-media-title")
-                        .mr(px(4.))
-                        .whitespace_nowrap()
-                        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx))
-                        .child(m.label(MEDIA_CHARS)),
-                )
-                .child(self.system_button("topbar-media-prev", "\u{E892}", t!("Önceki").to_string(), None, rf_win::topbar_media::previous))
-                .child(self.system_button("topbar-media-toggle", glyph, tip.to_string(), None, rf_win::topbar_media::toggle))
-                .child(self.system_button("topbar-media-next", "\u{E893}", t!("Sonraki").to_string(), None, rf_win::topbar_media::next))
-                .into_any_element(),
-        )
+        let dark = rf_win::accent::system_is_dark();
+        let (glyph, tip) = if m.playing { ("@pause", t!("Duraklat")) } else { ("@play", t!("Oynat")) };
+        let title: String = m.title.chars().take(MEDIA_CHARS).collect();
+        let artist = if m.artist.is_empty() { String::new() } else { format!(" \u{2013} {}", m.artist.chars().take(MEDIA_CHARS).collect::<String>()) };
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(self.plain_button("topbar-media-prev", "@prev", t!("Önceki").to_string(), rf_win::topbar_media::previous))
+            .child(self.plain_button("topbar-media-toggle", glyph, tip.to_string(), rf_win::topbar_media::toggle))
+            .child(self.plain_button("topbar-media-next", "@next", t!("Sonraki").to_string(), rf_win::topbar_media::next))
+            .child(
+                div()
+                    .id("topbar-media-title")
+                    .whitespace_nowrap()
+                    .text_color(look::text_secondary(dark).hsla())
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx))
+                    .child(div().flex().child(div().font_weight(FontWeight::MEDIUM).text_color(look::text(dark).hsla()).child(title)).child(artist)),
+            );
+        Some(self.chip(row.into_any_element(), false))
     }
 
     /// A speaker that follows the level and the mute, and the percent. The tooltip is the device's name. What it draws is the reader's

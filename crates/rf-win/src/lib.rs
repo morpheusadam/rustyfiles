@@ -66,6 +66,7 @@ pub mod indexer;
 pub mod inputlang;
 pub mod topbar;
 pub mod topbar_audio;
+pub mod topbar_shadow;
 pub mod topbar_media;
 pub mod topbar_sys;
 pub mod tiles;

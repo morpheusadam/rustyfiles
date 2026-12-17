@@ -23,6 +23,8 @@ mod cc_theme;
 mod cc_widgets;
 pub(crate) mod config;
 mod extra;
+pub(crate) use icons::TopbarAssets;
+mod icons;
 mod jalali;
 mod motion;
 mod power_panel;
@@ -242,6 +244,10 @@ fn open_bar(cx: &mut App, mon: &Mon, prefs: &prefs::Prefs) -> Option<Bar> {
 
 /// The top bar process's start (called once, after the application is running).
 pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
+    // Vazirmatn draws the bar's Persian date (the mockup's `.fa`)
+    if let Err(e) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!("../../assets/fonts/Vazirmatn-Regular.ttf").as_slice())]) {
+        log::warn!("topbar: Vazirmatn not loaded: {e}");
+    }
     let settings = Settings::load_readonly().unwrap_or_default();
     let file = config::load();
     let prefs = prefs::build(&settings, &file);
@@ -304,6 +310,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             if stop.get() {
                 for b in &bars {
                     premium::release(b.hwnd);
+                    rf_win::topbar_shadow::release(b.hwnd);
                     rf_win::topbar::release(b.hwnd);
                 }
                 cx.update(|cx| cx.quit());
@@ -331,6 +338,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                     let keep = want.iter().any(|m| m.name == b.name);
                     if !keep {
                         premium::release(b.hwnd);
+                        rf_win::topbar_shadow::release(b.hwnd);
                         rf_win::topbar::release(b.hwnd);
                         let handle = b.handle;
                         cx.update(|cx| {
@@ -384,6 +392,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             let mut glass_live = false;
             for b in &bars {
                 if let Some(m) = want.iter().find(|m| m.name == b.name) {
+                    rf_win::topbar_shadow::sync(b.hwnd, settings.topbar_shadow && !b.hidden.get());
                     glass_live |= premium::sync(b.hwnd, m.rect.2 - m.rect.0, m.scale, &cfg, !b.hidden.get());
                 }
             }

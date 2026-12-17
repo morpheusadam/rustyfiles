@@ -42,6 +42,26 @@ pub fn date_text(date: chrono::NaiveDate, weekday: bool) -> String {
     if weekday { format!("{day} {date}") } else { date }
 }
 
+const MONTHS_FA: [&str; 12] = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+
+/// "سه‌شنبه ۲۴ آذر ۱۴۰۵": the same date in Persian letters and Persian digits (the bar draws it in Vazirmatn, right to left).
+pub fn date_fa(date: chrono::NaiveDate, weekday: bool) -> String {
+    use chrono::{Datelike, Weekday};
+    let day = match date.weekday() {
+        Weekday::Sat => "شنبه",
+        Weekday::Sun => "یکشنبه",
+        Weekday::Mon => "دوشنبه",
+        Weekday::Tue => "سه\u{200C}شنبه",
+        Weekday::Wed => "چهارشنبه",
+        Weekday::Thu => "پنج\u{200C}شنبه",
+        Weekday::Fri => "جمعه",
+    };
+    let (y, m, d) = from_gregorian(date.year(), date.month(), date.day());
+    let digits = |n: i32| n.to_string().chars().map(|c| char::from_u32('۰' as u32 + c.to_digit(10).unwrap_or(0)).unwrap_or(c)).collect::<String>();
+    let text = format!("{} {} {}", digits(d as i32), MONTHS_FA[(m - 1) as usize], digits(y));
+    if weekday { format!("{day} {text}") } else { text }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +71,7 @@ mod tests {
         assert_eq!(from_gregorian(2026, 12, 15), (1405, 9, 24));
         assert_eq!(from_gregorian(2026, 3, 21), (1405, 1, 1));
         assert_eq!(from_gregorian(2027, 3, 21), (1406, 1, 1));
-        assert_eq!(text(chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap()), "Doshanbe 24 Azar 1405");
+        assert_eq!(text(chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap()), "Seshanbe 24 Azar 1405");
+        assert_eq!(date_fa(chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(), true), "سه\u{200C}شنبه ۲۴ آذر ۱۴۰۵");
     }
 }

@@ -156,7 +156,7 @@ impl Clock {
             dates.push(now.format(if self.weekday { "%a %d %b %Y" } else { "%d %b %Y" }).to_string());
         }
         if self.jalali {
-            dates.push(super::jalali::date_text(day, self.weekday));
+            dates.push(super::jalali::date_fa(day, self.weekday));
         }
         (time, dates.join(" | "))
     }

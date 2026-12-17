@@ -152,6 +152,36 @@ impl Render for WDrag {
 }
 
 /// The button last pressed (its id, how many presses so far, when): the bounce of a bar button follows it.
+static RIGHT_SIDE: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn right_side() -> bool {
+    RIGHT_SIDE.load(Ordering::Relaxed)
+}
+
+/// The folder of the line icons for an icon size: Minimal's (below 16 px) are thinner.
+fn svg_dir(size: f32) -> &'static str {
+    if size < 16.0 { "tbm" } else { "tb" }
+}
+
+/// An icon of the bar: `@name` is one of the mockup's line icons (see `icons.rs`), anything else a Segoe Fluent glyph.
+pub(super) fn glyph_div(glyph: &str, size: f32, colour: Hsla) -> Div {
+    match glyph.strip_prefix('@') {
+        Some(name) => {
+            let d = div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .w(px(size))
+                .h(px(size))
+                .text_color(colour)
+                .child(svg().path(format!("{}/{name}.svg", svg_dir(size))).size_full().text_color(colour));
+            if size < 16.0 { d.opacity(0.85) } else { d }
+        }
+        None => div().font_family(crate::icons::windows_theme_font_family()).text_size(px(size)).text_color(colour).child(glyph.to_string()),
+    }
+}
+
 static BOUNCE: Mutex<Option<(&'static str, u32, Instant)>> = Mutex::new(None);
 const BOUNCE_MS: u64 = 220;
 
@@ -195,19 +225,15 @@ pub fn speed(b: u64) -> String {
     }
 }
 
-/// A battery glyph of Segoe Fluent Icons for a charge in percent: ten steps, and the charging set.
-fn battery_glyph(pct: u8, charging: bool) -> char {
-    let step = u32::from(pct.min(100)) / 10;
-    let code = match (charging, step) {
-        (false, 10) => 0xE83F,
-        (false, n) => 0xE850 + n,
-        (true, 10) => 0xE83E,
-        (true, n) => 0xE85A + n,
-    };
-    char::from_u32(code).unwrap_or('\u{E83F}')
-}
-
 impl TopBar {
+    pub(super) fn tpl_chip(&self) -> Option<template::Chip> {
+        self.cfg.template.chip
+    }
+
+    pub(super) fn tpl_icon(&self) -> f32 {
+        self.cfg.template.icon
+    }
+
     fn tpl(&self) -> Template {
         self.cfg.template
     }
@@ -218,17 +244,22 @@ impl TopBar {
     }
 
     /// Puts a reading on its chip, when the template draws chips (`buttons`: the reading is a button for a Windows surface).
-    fn chip(&self, el: AnyElement, button: bool) -> AnyElement {
+    pub(super) fn chip(&self, el: AnyElement, button: bool) -> AnyElement {
         self.chip_lit(el, button, false)
     }
 
     /// The same chip; `lit` is the mockup's `.act` state (the panel it opens is showing): fill .30 and an accent border at .45.
     fn chip_lit(&self, el: AnyElement, button: bool, lit: bool) -> AnyElement {
+        self.chip_pad(el, button, lit, None)
+    }
+
+    /// The same chip with its own side padding (the launcher chip: 4 px).
+    pub(super) fn chip_pad(&self, el: AnyElement, button: bool, lit: bool, pad: Option<f32>) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
         match self.tpl().chip {
             Some(c) if !button || c.buttons => div()
                 .h(px(c.height))
-                .px(px(if button { 0.0 } else { c.pad }))
+                .px(px(if button { 0.0 } else { pad.unwrap_or(c.pad) }))
                 .flex()
                 .items_center()
                 .rounded(px(c.radius))
@@ -243,15 +274,11 @@ impl TopBar {
         }
     }
 
-    /// The icon of a reading, in Segoe Fluent Icons.
-    fn icon(&self, glyph: char, rgb: Option<u32>) -> Div {
+    /// The icon of a reading: a line icon (`@name`) or a Segoe Fluent glyph.
+    fn icon(&self, glyph: &str, rgb: Option<u32>) -> Div {
         let dark = rf_win::accent::system_is_dark();
         let colour = rgb.map(|c| Tint::new(c, 1.0)).unwrap_or(look::text(dark));
-        div()
-            .font_family(crate::icons::windows_theme_font_family())
-            .text_size(px(self.tpl().icon))
-            .text_color(colour.hsla())
-            .child(glyph.to_string())
+        glyph_div(glyph, self.tpl().icon, colour.hsla())
     }
 
     /// A reading's short word when the template draws no icons.
@@ -265,7 +292,7 @@ impl TopBar {
     fn value(&self, width: f32, text: String, rgb: Option<u32>) -> Div {
         let dark = rf_win::accent::system_is_dark();
         let colour = rgb.map(|c| Tint::new(c, 1.0)).unwrap_or(look::text(dark));
-        div().w(px(width * self.cfg.font / 12.0)).text_color(colour.hsla()).child(text)
+        div().min_w(px(width * self.cfg.font / 12.0)).text_color(colour.hsla()).child(text)
     }
 
     /// The small usage bar: 30 by 4 px, the accent colour, warm above 80 %.
@@ -290,6 +317,7 @@ impl TopBar {
             .items_center()
             .gap(px(6.))
             .px(px(if self.tpl().chip.is_some() { 0. } else { 6. }))
+            .whitespace_nowrap()
             .rounded(px(6.))
             .children(parts)
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
@@ -305,24 +333,26 @@ impl TopBar {
     }
 
     /// CPU or memory: icon, percent, usage bar.
-    fn usage(&self, id: &'static str, glyph: char, word: &'static str, pct: u8, tip: String) -> AnyElement {
+    fn usage(&self, id: &'static str, glyph: &'static str, word: &'static str, pct: u8, tip: String) -> AnyElement {
         let tpl = self.tpl();
         let rgb = template::usage_rgb(pct);
         let mut parts: Vec<AnyElement> = Vec::new();
         parts.push(if tpl.icons { self.icon(glyph, rgb).into_any_element() } else { self.word(word).into_any_element() });
-        parts.push(self.value(34., format!("{pct}%"), rgb).into_any_element());
+        parts.push(self.value(24., format!("{pct}%"), rgb).into_any_element());
         if tpl.bars {
             parts.push(self.usage_bar(pct).into_any_element());
         }
         self.reading(id, parts, tip, Some("taskmgr.exe"))
     }
 
-    /// The icon buttons of the launcher list.
+    /// The icon buttons of the launcher list: the mockup's eight line icons in one chip (16 px each, 2 px apart).
     fn launchers(&self) -> AnyElement {
         let dark = rf_win::accent::system_is_dark();
-        let font = crate::icons::windows_theme_font_family();
-        let hit = self.hit();
         let shown = self.tpl().launchers.unwrap_or(usize::MAX);
+        let chip_h = self.tpl().chip.map(|c| c.height - if c.border > 0.0 { 2.0 } else { 0.0 });
+        let h = chip_h.unwrap_or_else(|| self.hit());
+        const NAMES: [&str; 8] = ["monitor", "sun", "laptop", "fan", "shot", "img", "clock", "phone"];
+        let colour = look::text(dark).hsla();
         let buttons: Vec<Stateful<Div>> = self
             .cfg
             .buttons
@@ -330,43 +360,65 @@ impl TopBar {
             .take(shown)
             .enumerate()
             .map(|(i, b)| {
-                let glyph = if b.glyph.is_empty() { b.label.chars().next().map(String::from).unwrap_or_default() } else { b.glyph.clone() };
                 let (cmd, args, label) = (b.cmd.clone(), b.args.clone(), b.label.clone());
-                let has_glyph = !b.glyph.is_empty();
+                let key = format!("{} {}", b.label, b.cmd).to_lowercase();
+                let name = [("shot", "shot"), ("snip", "shot"), ("monitor", "monitor"), ("display", "monitor"), ("bright", "sun"), ("sun", "sun"), ("laptop", "laptop"), ("fan", "fan"), ("image", "img"), ("photo", "img"), ("clock", "clock"), ("time", "clock"), ("phone", "phone")]
+                    .iter()
+                    .find(|(k, _)| key.contains(k))
+                    .map(|(_, n)| *n)
+                    .unwrap_or(NAMES[i % NAMES.len()]);
                 div()
                     .id(("topbar-button", i))
-                    .w(px(hit))
-                    .h(px(hit))
+                    .w(px(self.tpl().icon))
+                    .h(px(h))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(self.tpl().icon))
-                    .when(has_glyph, |d| d.font_family(font))
                     .hover(move |s| s.bg(hover_bg(dark)))
                     .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                     .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(w, cx))
                     .on_click(move |_, _, _| config::launch(&cmd, &args))
-                    .child(glyph)
+                    .child(glyph_div(&format!("@{name}"), self.tpl().icon, colour))
             })
             .collect();
-        div().flex().items_center().gap(px(4.)).children(buttons).into_any_element()
+        let row = div().flex().items_center().gap(px(2.)).children(buttons).into_any_element();
+        self.chip_pad(row, false, false, Some(4.))
     }
 
     /// The glyph of a button; for a moment after the button was pressed it dips to 82 % and springs back.
-    fn bounce(&self, id: &'static str, glyph: &'static str) -> AnyElement {
+    fn bounce(&self, id: &'static str, glyph: &'static str, colour: Hsla) -> AnyElement {
         let size = self.tpl().icon;
         let press = BOUNCE.lock().ok().and_then(|b| *b).filter(|(i, _, at)| *i == id && at.elapsed() < Duration::from_millis(BOUNCE_MS));
         match press {
             Some((_, n, _)) => div()
-                .child(glyph)
+                .child(glyph_div(glyph, size, colour))
                 .with_animation((id, n as usize), Animation::new(Duration::from_millis(BOUNCE_MS)).with_easing(ease_out_quint()), move |el, t| {
-                    el.text_size(px(size * (1.0 - 0.18 * (t * std::f32::consts::PI).sin())))
+                    el.opacity(1.0 - 0.25 * (t * std::f32::consts::PI).sin())
                 })
                 .into_any_element(),
-            None => div().child(glyph).into_any_element(),
+            None => glyph_div(glyph, size, colour).into_any_element(),
         }
+    }
+
+    /// A bare icon button inside a chip (the media transport): no chip of its own.
+    pub(super) fn plain_button(&self, id: &'static str, glyph: &'static str, tip: String, on_click: fn()) -> AnyElement {
+        let dark = rf_win::accent::system_is_dark();
+        let h = self.tpl().chip.map_or(self.hit(), |c| c.height - if c.border > 0.0 { 2.0 } else { 0.0 });
+        div()
+            .id(id)
+            .w(px(self.tpl().icon))
+            .h(px(h))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover_bg(dark)))
+            .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
+            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+            .on_click(move |_, _, _| on_click())
+            .child(glyph_div(glyph, self.tpl().icon, look::text(dark).hsla()))
+            .into_any_element()
     }
 
     /// An icon-only button for one of Windows' own surfaces; `tip` is its tooltip, `glyph` a Segoe Fluent icon.
@@ -379,18 +431,24 @@ impl TopBar {
         let dark = rf_win::accent::system_is_dark();
         let hit = self.hit();
         let colour = rgb.map(|c| Tint::new(c, 1.0)).unwrap_or(look::text(dark));
+        // inside a chip the button is the mockup's square chip: 28 wide (30 on the right), the chip's own height, less its 1 px border
+        let (bw, bh) = match self.tpl().chip {
+            Some(c) if c.buttons => {
+                let b = if c.border > 0.0 { 2.0 } else { 0.0 };
+                (if RIGHT_SIDE.load(Ordering::Relaxed) { 30.0 } else { 28.0 } - b, c.height - b)
+            }
+            _ => (hit, hit),
+        };
         let button = div()
             .id(id)
-            .w(px(hit))
-            .h(px(hit))
+            .w(px(bw))
+            .h(px(bh))
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(8.))
             .cursor_pointer()
-            .text_size(px(self.tpl().icon))
             .text_color(colour.hsla())
-            .font_family(crate::icons::windows_theme_font_family())
             .hover(move |s| s.bg(hover_bg(dark)))
             .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
@@ -403,7 +461,7 @@ impl TopBar {
                 window.refresh();
                 on_click(window, cx)
             })
-            .child(self.bounce(id, glyph));
+            .child(self.bounce(id, glyph, colour.hsla()));
         self.chip_lit(button.into_any_element(), true, id == "topbar-quick" && super::cc_panel::is_shown())
     }
 
@@ -419,13 +477,9 @@ impl TopBar {
             div()
                 .id(("topbar-desktop", i))
                 .h(px(hit))
-                .px(px(4.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg(dark)))
-                .active(move |s| s.bg(look::pressed_fill(dark).hsla()))
                 .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{} {}", t!("Masaüstü"), i + 1)).build(w, cx))
                 .on_click(move |_, _, _| {
                     rf_win::topbar::switch_desktop(at, i);
@@ -436,9 +490,20 @@ impl TopBar {
                 })
                 .child(div().w(px(if here { 18. } else { 7. })).h(px(7.)).rounded(px(4.)).bg(tint.hsla()))
         });
-        let row = div().flex().items_center().gap(px(2.)).children(dots).child(self.system_button("topbar-desktop-add", "\u{E710}", t!("Yeni masaüstü").to_string(), None, || {
-            rf_win::topbar::new_desktop();
-        }));
+        let plus = div()
+            .id("topbar-desktop-add")
+            .h(px(hit))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(look::text_secondary(dark).hsla())
+            .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Yeni masaüstü").to_string()).build(w, cx))
+            .on_click(|_, _, _| {
+                rf_win::topbar::new_desktop();
+            })
+            .child("+");
+        let row = div().flex().items_center().gap(px(7.)).children(dots).child(plus);
         Some(self.chip(row.into_any_element(), false))
     }
 
@@ -450,37 +515,43 @@ impl TopBar {
         Some(match w {
             Widget::Launchers => (!self.cfg.buttons.is_empty()).then(|| self.launchers())?,
             Widget::Clock => {
-                let row = div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().font_weight(FontWeight::BOLD).text_size(px(tpl.time_font)).child(self.time.clone()))
-                    .children((!self.date.is_empty()).then(|| div().text_color(look::text_secondary(dark).hsla()).child(self.date.clone())));
-                self.chip(row.into_any_element(), false)
+                // the mockup: the time in a chip of its own and the dates in another, the Persian one in Vazirmatn 12 px (right to left)
+                let dim = look::text_secondary(dark).hsla();
+                let time = div().font_weight(FontWeight::BOLD).text_size(px(tpl.time_font)).pr(px(1.5)).child(self.time.clone());
+                let time = self.chip(time.into_any_element(), false);
+                let dates = div().flex().items_center().gap(px(6.)).whitespace_nowrap().text_color(dim).children(self.date.split(" | ").filter(|p| !p.is_empty()).map(|p| {
+                    if p.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c)) {
+                        div().font_family("Vazirmatn").text_size(px(12.)).child(p.to_string())
+                    } else {
+                        div().child(p.to_string())
+                    }
+                }));
+                let dates = (!self.date.is_empty()).then(|| self.chip(dates.into_any_element(), false));
+                div().flex().items_center().gap(px(tpl.gap)).child(time).children(dates).into_any_element()
             }
             Widget::Cpu => {
                 let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-                self.usage("topbar-cpu", '\u{E950}', "CPU", s.cpu, format!("CPU {}% - {} {}", s.cpu, cores, t!("çekirdek")))
+                self.usage("topbar-cpu", "@cpu", "CPU", s.cpu, format!("CPU {}% - {} {}", s.cpu, cores, t!("çekirdek")))
             }
             Widget::Ram => {
                 let total = s.ram_total as f64 / 1_073_741_824.0;
                 let tip = format!("RAM {:.1} / {:.1} GB ({}%)", total * f64::from(s.ram) / 100.0, total, s.ram);
-                self.usage("topbar-ram", '\u{EEA0}', "RAM", s.ram, tip)
+                self.usage("topbar-ram", "@ram", "RAM", s.ram, tip)
             }
             Widget::Net => {
                 let mut parts: Vec<AnyElement> = Vec::new();
                 if tpl.icons {
-                    parts.push(self.icon('\u{E896}', None).into_any_element());
+                    parts.push(self.icon("@down", None).into_any_element());
                 } else {
                     parts.push(self.word("\u{2193}").into_any_element());
                 }
-                parts.push(self.value(40., speed(s.down), None).into_any_element());
+                parts.push(self.value(28., speed(s.down), None).into_any_element());
                 if tpl.icons {
-                    parts.push(self.icon('\u{E898}', None).into_any_element());
+                    parts.push(self.icon("@up", None).into_any_element());
                 } else {
                     parts.push(self.word("\u{2191}").into_any_element());
                 }
-                parts.push(self.value(40., speed(s.up), None).into_any_element());
+                parts.push(self.value(28., speed(s.up), None).into_any_element());
                 self.reading("topbar-net", parts, format!("\u{2193} {}/s  \u{2191} {}/s", speed(s.down), speed(s.up)), None)
             }
             Widget::Lang => {
@@ -488,14 +559,14 @@ impl TopBar {
                     return None;
                 }
                 let mut parts: Vec<AnyElement> = Vec::new();
-                if tpl.icons {
-                    parts.push(self.icon('\u{E765}', None).into_any_element());
+                if tpl.icons && tpl.chip.is_none() {
+                    parts.push(self.icon("\u{E765}", None).into_any_element());
                 }
-                parts.push(self.value(22., self.layout.clone(), None).into_any_element());
+                parts.push(self.value(16., self.layout.clone(), None).into_any_element());
                 self.reading("topbar-lang", parts, self.layout.clone(), None)
             }
             Widget::Notify => {
-                let bell = self.system_button_with("topbar-notify", "\u{E91C}", t!("Bildirimler").to_string(), None, |window, cx| {
+                let bell = self.system_button_with("topbar-notify", "@bell", t!("Bildirimler").to_string(), None, |window, cx| {
                     if super::notif_ui::active() {
                         let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
                         super::notif_ui::toggle(cx, monitor);
@@ -525,11 +596,11 @@ impl TopBar {
                 })
                 .into_any_element()
             }
-            Widget::Quick => self.system_button_with("topbar-quick", "\u{E9E9}", t!("Hızlı ayarlar").to_string(), None, |window, cx| {
+            Widget::Quick => self.system_button_with("topbar-quick", "@qs", t!("Hızlı ayarlar").to_string(), None, |window, cx| {
                 let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
                 super::cc_panel::toggle(cx, monitor)
             }),
-            Widget::Lock => self.system_button("topbar-lock", "\u{E72E}", t!("Kilitle").to_string(), None, || {
+            Widget::Lock => self.system_button("topbar-lock", "@lock", t!("Kilitle").to_string(), None, || {
                 let _ = rf_win::dock::power::perform(rf_win::dock::power::Action::Lock);
             }),
             Widget::Desktops => self.desktops_row()?,
@@ -537,7 +608,7 @@ impl TopBar {
                 rf_win::dock::triggers::send(&rf_win::dock::triggers::win_chord(Some(0x09)));
             }),
             // its own small glass panel (lock, sign out, sleep, restart, shut down) instead of the Windows power menu
-            Widget::Power => self.system_button_with("topbar-power", "\u{E7E8}", t!("Güç menüsü").to_string(), Some(template::POWER), |window, cx| {
+            Widget::Power => self.system_button_with("topbar-power", "@power", t!("Güç menüsü").to_string(), Some(template::POWER), |window, cx| {
                 let monitor = rf_win::dock::monitors::monitor_of_window(crate::look::window::hwnd_of(window));
                 super::power_panel::toggle(cx, monitor)
             }),
@@ -546,14 +617,15 @@ impl TopBar {
             Widget::Wifi | Widget::Bluetooth | Widget::FocusApp | Widget::User => self.sys_widget(w)?,
             Widget::Battery => {
                 let (pct, charging) = self.battery?;
-                let rgb = if charging {
-                    Some(template::OK)
-                } else if pct <= 15 {
+                // the mockup's chip is green (.ok), red when nearly empty
+                let rgb = if pct <= 15 && !charging {
                     Some(template::CRITICAL)
+                } else if charging || tpl.chip.is_some() {
+                    Some(template::OK)
                 } else {
                     None
                 };
-                let parts = vec![self.icon(battery_glyph(pct, charging), rgb).into_any_element(), self.value(34., format!("{pct}%"), rgb).into_any_element()];
+                let parts = vec![self.icon("@bat", rgb).into_any_element(), self.value(24., format!("{pct}%"), rgb).into_any_element()];
                 let tip = if charging { format!("{pct}% - {}", t!("Şarj oluyor")) } else { format!("{pct}%") };
                 self.reading("topbar-battery", parts, tip, None)
             }
@@ -572,6 +644,7 @@ impl TopBar {
         if end {
             side = side.justify_end();
         }
+        RIGHT_SIDE.store(end, Ordering::Relaxed);
         let mut first = true;
         for w in widgets {
             let Some(el) = self.widget(*w) else { continue };

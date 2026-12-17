@@ -100,7 +100,7 @@ const PILLS: Template = Template {
     fill: (0x181A22, 0.55),
     outline: 0.07,
     shadow: false,
-    chip: Some(Chip { height: 26.0, pad: 10.0, radius: 18.0, fill: 0.12, border: 0.0, buttons: true }),
+    chip: Some(Chip { height: 26.0, pad: 12.0, radius: 18.0, fill: 0.12, border: 0.06, buttons: true }),
     gap: 6.0,
     pad_x: 6.0,
     islands: false,
