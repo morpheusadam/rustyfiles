@@ -33,6 +33,7 @@ pub(crate) mod notif;
 mod notif_ui;
 mod prefs;
 mod template;
+mod tokens;
 mod sys;
 mod view;
 
