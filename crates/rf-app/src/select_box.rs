@@ -19,7 +19,7 @@ use gpui_kit::*;
 use crate::glass_watch::{self, PopupGlass};
 use crate::liquid::{self, Glide};
 use crate::t;
-use crate::theme::Palette;
+use crate::theme::{self, Palette};
 
 /// More options than this: a search box on top.
 pub const SEARCH_FROM: usize = 10;
