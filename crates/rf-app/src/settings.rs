@@ -1283,6 +1283,8 @@ pub struct Settings {
     pub seasonal_reset_done: bool,
     /// The top bar was moved once to the mockup defaults (Pills, full widget set; `migrate`, 2026-12-17).
     pub topbar_mockup_done: bool,
+    /// The top bar's left order was set once to the mockup's (desktops, user, launchers, app, media; `migrate`, 2026-12-17).
+    pub topbar_order_done: bool,
     /// The template the bar had before that move (0 = none recorded).
     pub topbar_template_prev: u8,
     pub show_toolbar: bool,
@@ -2196,6 +2198,7 @@ impl Default for Settings {
             seasonal_strip_seen: String::new(),
             seasonal_reset_done: false,
             topbar_mockup_done: false,
+            topbar_order_done: false,
             topbar_template_prev: 0,
             show_toolbar: true,
             show_statusbar: true,
@@ -2417,7 +2420,7 @@ impl Default for Settings {
             topbar_date_jalali: true,
             topbar_date_weekday: true,
             topbar_launchers: String::new(),
-            topbar_w_launchers: 12,
+            topbar_w_launchers: 13,
             topbar_w_clock: 21,
             topbar_w_cpu: 31,
             topbar_w_ram: 32,
@@ -2435,7 +2438,7 @@ impl Default for Settings {
             topbar_w_wifi: 34,
             topbar_w_bluetooth: 0,
             topbar_w_app: 14,
-            topbar_w_user: 13,
+            topbar_w_user: 12,
             topbar_notif_banners: false,
             topbar_notif_position: 0,
             topbar_notif_dnd: false,
@@ -2949,8 +2952,8 @@ impl Settings {
             self.topbar_date_gregorian = true;
             self.topbar_date_jalali = true;
             self.topbar_w_desktops = 11;
-            self.topbar_w_user = 13;
-            self.topbar_w_launchers = 12;
+            self.topbar_w_user = 12;
+            self.topbar_w_launchers = 13;
             self.topbar_w_app = 14;
             self.topbar_w_media = 15;
             self.topbar_w_clock = 21;
@@ -2968,6 +2971,15 @@ impl Settings {
             self.topbar_w_taskview = 0;
             self.topbar_w_lock = 0;
             self.topbar_mockup_done = true;
+            self.topbar_order_done = true;
+        }
+        if !self.topbar_order_done {
+            self.topbar_w_desktops = 11;
+            self.topbar_w_user = 12;
+            self.topbar_w_launchers = 13;
+            self.topbar_w_app = 14;
+            self.topbar_w_media = 15;
+            self.topbar_order_done = true;
         }
     }
 

@@ -409,7 +409,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             let sample = sampler.sample();
             let layout = rf_win::topbar::layout_code();
             let battery = rf_win::topbar::battery();
-            let desktops = rf_win::topbar::desktops();
+            let desktops = rf_win::topbar::desktops().or(Some((1, 0)));
             let (time, date) = cfg.clock.lines();
             // (asked only while shown: the readers sleep otherwise)
             let media = cfg.plan.has(prefs::Widget::Media).then(rf_win::topbar_media::now).flatten();

@@ -108,7 +108,7 @@ const BOOL_KEYS: &[&str] = &["topbar", "dock_enabled", "dock_reserve", "dock_own
 /// Top bar widgets and the slot each takes when shown (side*10 + place; these are the places the settings hand out by default or
 /// leave free). 0 hides it.
 const WIDGET_SLOTS: &[(&str, u8)] = &[
-    ("topbar_w_launchers", 12),
+    ("topbar_w_launchers", 13),
     ("topbar_w_clock", 21),
     ("topbar_w_cpu", 31),
     ("topbar_w_ram", 32),
