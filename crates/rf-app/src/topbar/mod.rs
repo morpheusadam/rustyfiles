@@ -408,7 +408,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 continue;
             }
             let mut sample = sampler.sample();
-            let layout = rf_win::topbar::layout_code();
+            let mut layout = rf_win::topbar::layout_code();
             let mut battery = rf_win::topbar::battery();
             let mut desktops = rf_win::topbar::desktops().or(Some((1, 0)));
             let (mut time, mut date) = cfg.clock.lines();
@@ -433,7 +433,8 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 desktops = Some((4, 1));
                 time = "16:42".into();
                 date = format!("Tue 15 Dec 2026 | {}", jalali::date_fa(chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap_or_default(), true));
-                media = Some(rf_win::topbar_media::Now { title: "Lo-fi Beats".into(), artist: "Chillhop".into(), playing: true });
+                media = Some(rf_win::topbar_media::Now { title: "Lo-fi Beats".into(), artist: "Chillhop".into(), playing: false });
+                layout = "FA".into();
                 sys.app = "Visual Studio Code".into();
             }
             let cfg_now = cfg.clone();
