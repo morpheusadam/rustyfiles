@@ -305,6 +305,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         }
         let mut last_target: Vec<(Mon, i32)> = want.iter().map(|m| (m.clone(), m.band_px(cfg.band()))).collect();
         let mut n: u32 = 0;
+        let demo = std::env::var_os("RUFY_DEMO").is_some();
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             if stop.get() {
@@ -406,13 +407,13 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
             if bars.iter().all(|b| b.hidden.get()) {
                 continue;
             }
-            let sample = sampler.sample();
+            let mut sample = sampler.sample();
             let layout = rf_win::topbar::layout_code();
-            let battery = rf_win::topbar::battery();
-            let desktops = rf_win::topbar::desktops().or(Some((1, 0)));
-            let (time, date) = cfg.clock.lines();
+            let mut battery = rf_win::topbar::battery();
+            let mut desktops = rf_win::topbar::desktops().or(Some((1, 0)));
+            let (mut time, mut date) = cfg.clock.lines();
             // (asked only while shown: the readers sleep otherwise)
-            let media = cfg.plan.has(prefs::Widget::Media).then(rf_win::topbar_media::now).flatten();
+            let mut media = cfg.plan.has(prefs::Widget::Media).then(rf_win::topbar_media::now).flatten();
             let volume = cfg.plan.has(prefs::Widget::Volume).then(rf_win::topbar_audio::now).flatten();
             // the system widgets read on their own threads, and only for the widgets that are on the bar
             let wanted = [&cfg.plan.left, &cfg.plan.middle, &cfg.plan.right].into_iter().flatten().fold(0u32, |m, w| {
@@ -424,7 +425,17 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 }
             });
             rf_win::topbar_sys::want(wanted);
-            let sys = rf_win::topbar_sys::snapshot();
+            let mut sys = rf_win::topbar_sys::snapshot();
+            // RUFY_DEMO=1: the mockup's demo readings, so the bar can be compared with mockup.html pixel by pixel
+            if demo {
+                sample = rf_win::topbar::Sample { cpu: 23, ram: 58, ram_total: sample.ram_total, down: 1_200_000, up: 180_000 };
+                battery = Some((80, true));
+                desktops = Some((4, 1));
+                time = "16:42".into();
+                date = format!("Tue 15 Dec 2026 | {}", jalali::date_fa(chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap_or_default(), true));
+                media = Some(rf_win::topbar_media::Now { title: "Lo-fi Beats".into(), artist: "Chillhop".into(), playing: true });
+                sys.app = "Visual Studio Code".into();
+            }
             let cfg_now = cfg.clone();
             // every bar gets the same readings; a window that is gone is dropped from the list
             let alive: Vec<bool> = cx.update(|cx| {

@@ -696,7 +696,7 @@ impl TopBar {
                     .size_full(),
                 )
             })
-            .when(premium(), |d| {
+            .when(premium() && (tpl.chip.is_some() || tpl.margin > 0.0), |d| {
                 // the soft top highlight inside the rim (mockup: inset 0 1px rgba(255,255,255,.08))
                 let r = tpl.radius.max(2.0);
                 let white = |a: f32| Tint::new(0xFFFFFF, a).hsla();
@@ -857,10 +857,15 @@ impl Render for TopBar {
         let el = self.render_bar(window, cx);
         if premium() {
             // the bar fades in once when it starts (or when premium glass is switched on)
+            // the mockup's pop: opacity 0, up 14 px, then the bar settles on a spring (stiffness 300, damping 22) over 0.9 s
             div()
                 .size_full()
+                .relative()
                 .child(el)
-                .with_animation("topbar-fade-in", Animation::new(Duration::from_millis(template::PREMIUM_FADE_MS)).with_easing(ease_out_quint()), |d, t| d.opacity(t))
+                .with_animation("topbar-pop", Animation::new(Duration::from_millis(template::BAR_POP_MS)), |d, t| {
+                    let s = template::bar_spring(t);
+                    d.top(px(-template::BAR_POP_PX * (1.0 - s))).opacity((t * 4.0).min(1.0))
+                })
                 .into_any_element()
         } else {
             el
@@ -968,10 +973,10 @@ impl TopBar {
                 if end {
                     slot = slot.justify_end();
                 }
-                slot.child(self.plate().when(grow, |d| d.w_full()).child(side))
+                slot.child(self.plate().when(grow, |d| d.w_full()).when(end, |d| d.px(px(18.))).child(side))
             };
             let shown = |widgets: &[Widget]| widgets.iter().any(|w| self.widget(*w).is_some());
-            root.gap(px(8.))
+            root.gap(px(12.))
                 .child(if shown(&plan.left) { island(&plan.left, true, false) } else { div().flex_1() })
                 .child(if shown(&plan.middle) { island(&plan.middle, false, false) } else { div() })
                 .child(if shown(&plan.right) { island(&plan.right, true, true) } else { div().flex_1() })

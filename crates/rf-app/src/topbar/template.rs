@@ -18,7 +18,20 @@ pub const PREMIUM_CHIP_FILL: f32 = 0.12;
 pub const PREMIUM_CHIP_BORDER: f32 = 0.0;
 pub const PREMIUM_HOVER_GLOW: f32 = 0.16;
 pub const PREMIUM_FILL_SHARE: f32 = 0.45;
-pub const PREMIUM_FADE_MS: u64 = 380;
+/// The bar's pop when it starts: 0.9 s, 14 px up, on a spring of stiffness 300 and damping 22 (the mockup's `--sp`).
+pub const BAR_POP_MS: u64 = 900;
+pub const BAR_POP_PX: f32 = 14.0;
+
+/// A damped spring (mass 1, stiffness 300, damping 22) at progress `t` of the 0.9 s pop: 0 at the start, about 1 at the end.
+pub fn bar_spring(t: f32) -> f32 {
+    let secs = t.clamp(0.0, 1.0) * (BAR_POP_MS as f32 / 1000.0);
+    let (k, c) = (300.0f32, 22.0f32);
+    let wn = k.sqrt();
+    let zeta = c / (2.0 * wn);
+    let wd = wn * (1.0 - zeta * zeta).sqrt();
+    let decay = (-zeta * wn * secs).exp();
+    1.0 - decay * ((wd * secs).cos() + zeta * wn / wd * (wd * secs).sin())
+}
 
 /// A reading is drawn on a rounded chip when a template asks for one.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,7 +93,7 @@ const CLASSIC: Template = Template {
     outline: 0.08,
     shadow: false,
     chip: None,
-    gap: 12.0,
+    gap: 10.0,
     pad_x: 10.0,
     islands: false,
     launchers: None,
@@ -121,7 +134,7 @@ const GLASS: Template = Template {
     fill: (0x1A1C26, 0.58),
     outline: 0.12,
     shadow: true,
-    chip: Some(Chip { height: 28.0, pad: 8.0, radius: 18.0, fill: 0.12, border: 0.0, buttons: false }),
+    chip: Some(Chip { height: 28.0, pad: 8.0, radius: 8.0, fill: 0.06, border: 0.0, buttons: false }),
     gap: 6.0,
     pad_x: 12.0,
     islands: false,
@@ -164,7 +177,7 @@ const ISLAND: Template = Template {
     outline: 0.12,
     shadow: true,
     chip: None,
-    gap: 10.0,
+    gap: 8.0,
     pad_x: 12.0,
     islands: true,
     launchers: Some(8),
@@ -184,8 +197,7 @@ impl Template {
         self.outline = self.outline.max(PREMIUM_OUTLINE);
         self.shadow = self.shadow || self.margin > 0.0;
         self.chip = match self.chip {
-            Some(c) => Some(Chip { fill: c.fill.max(PREMIUM_CHIP_FILL), border: c.border.max(PREMIUM_CHIP_BORDER), ..c }),
-            None if self.icons => Some(Chip { height: (self.height - 10.0).clamp(20.0, 28.0), pad: 8.0, radius: 18.0, fill: PREMIUM_CHIP_FILL, border: PREMIUM_CHIP_BORDER, buttons: false }),
+            Some(c) => Some(Chip { fill: c.fill, border: c.border.max(PREMIUM_CHIP_BORDER), ..c }),
             None => None,
         };
         self
