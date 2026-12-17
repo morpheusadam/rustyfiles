@@ -454,6 +454,10 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                                     && bar.volume == volume
                                     && bar.sys == sys
                                     && bar.cfg == cfg_now;
+                                if view::demo_edit() && bar.edit.is_none() && !bar.menu {
+                                    bar.edit = Some(view::demo_edit_state());
+                                    cx.notify();
+                                }
                                 if !same {
                                     let (edit, menu) = (bar.edit.take(), bar.menu);
                                     *bar = view::TopBar {

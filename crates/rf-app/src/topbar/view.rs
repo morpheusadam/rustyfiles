@@ -135,20 +135,84 @@ impl Edit {
 struct WDrag(Widget);
 
 impl Render for WDrag {
-    /// The ghost under the pointer: the reading's own icon on an accent chip, so it is clear what is being carried.
+    /// The ghost under the pointer: the reading lifted off the bar (tilted, with a deep shadow and an accent ring).
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size(px(CHIP))
+        let dark = rf_win::accent::system_is_dark();
+        let body = div()
+            .h(px(26.))
+            .px(px(10.))
             .flex()
             .items_center()
-            .justify_center()
-            .rounded(px(8.))
-            .bg(Tint::new(template::ACCENT, 0.85).hsla())
-            .text_color(Tint::new(0x101216, 1.0).hsla())
-            .font_family(crate::icons::windows_theme_font_family())
-            .text_size(px(16.))
-            .child(widget_glyph(self.0).to_string())
+            .gap(px(6.))
+            .text_color(look::text(dark).hsla())
+            .child(div().font_family(crate::icons::windows_theme_font_family()).text_size(px(15.)).child(widget_glyph(self.0).to_string()));
+        lifted_chip(body.into_any_element(), px(0.), px(0.)).into_any_element()
     }
+}
+
+/// RUFY_DEMO_EDIT=1: the bar starts in the mockup's t6 edit state (for the pixel compare).
+pub(super) fn demo_edit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RUFY_DEMO_EDIT").is_some())
+}
+
+/// The layout of the mockup's t6 (lifted reading: the network chip, which is in no zone).
+pub(super) fn demo_edit_state() -> Edit {
+    use Widget::*;
+    Edit { zones: [vec![Desktops, User, Launchers, FocusApp, Media], vec![Clock], vec![Cpu, Ram, Wifi, Battery, Quick], vec![Lang, Notify]] }
+}
+
+/// The outline of a rounded rectangle turned by `deg` degrees and scaled by `grow` around its centre.
+fn tilted(b: Bounds<Pixels>, r: f32, deg: f32, grow: f32, dy: f32) -> Vec<Point<Pixels>> {
+    let (w, h) = (f32::from(b.size.width) * grow, f32::from(b.size.height) * grow);
+    let (cx, cy) = (f32::from(b.origin.x) + f32::from(b.size.width) / 2.0, f32::from(b.origin.y) + f32::from(b.size.height) / 2.0 + dy);
+    let r = (r * grow).min(h / 2.0);
+    let (hw, hh) = (w / 2.0 - r, h / 2.0 - r);
+    let (sn, cs) = deg.to_radians().sin_cos();
+    let mut pts = Vec::new();
+    for (kx, ky, a0) in [(1.0f32, 1.0f32, 0.0f32), (-1.0, 1.0, 90.0), (-1.0, -1.0, 180.0), (1.0, -1.0, 270.0)] {
+        for k in 0..=6 {
+            let a = (a0 + 90.0 * k as f32 / 6.0).to_radians();
+            let (lx, ly) = (kx * hw + a.cos() * r, ky * hh + a.sin() * r);
+            pts.push(point(px(cx + lx * cs - ly * sn), px(cy + lx * sn + ly * cs)));
+        }
+    }
+    pts
+}
+
+/// The mockup's lifted chip: rgba(70,82,120,.97), a 1 px white .4 border, an accent ring, a deep shadow, rotate(-3deg) scale(1.05).
+fn lifted_chip(content: AnyElement, left: Pixels, top: Pixels) -> AnyElement {
+    let paint = canvas(
+        |_, _, _| {},
+        |b, _, window, _| {
+            let fill = |pts: &[Point<Pixels>], c: Hsla| {
+                let mut p = PathBuilder::fill();
+                p.add_polygon(pts, true);
+                if let Ok(path) = p.build() {
+                    window.paint_path(path, c);
+                }
+            };
+            // the shadow (0 18px 30px rgba(0,0,0,.65)), layered since GPUI has no blur here
+            for (i, a) in [0.05f32, 0.07, 0.10, 0.14].into_iter().enumerate() {
+                fill(&tilted(b, 18.0, -3.0, 1.05 + 0.10 * (3 - i) as f32 / 3.0, 12.0 + 3.0 * i as f32), Tint::new(0x000000, a).hsla());
+            }
+            let ring = |pts: Vec<Point<Pixels>>, c: Hsla, wd: f32, window: &mut Window| {
+                let mut p = PathBuilder::stroke(px(wd));
+                p.add_polygon(&pts, true);
+                if let Ok(path) = p.build() {
+                    window.paint_path(path, c);
+                }
+            };
+            ring(tilted(b, 18.0, -3.0, 1.05 + 2.0 / f32::from(b.size.height), 0.0), Tint::new(template::ACCENT, 1.0).hsla(), 1.0, window);
+            fill(&tilted(b, 18.0, -3.0, 1.05, 0.0), Tint::new(0x465278, 0.97).hsla());
+            ring(tilted(b, 18.0, -3.0, 1.05, 0.0), Tint::new(0xFFFFFF, 0.4).hsla(), 1.0, window);
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full();
+    div().absolute().left(left).top(top).child(paint).child(div().relative().child(content)).into_any_element()
 }
 
 /// The button last pressed (its id, how many presses so far, when): the bounce of a bar button follows it.
@@ -824,11 +888,157 @@ impl TopBar {
             .gap(px(6.))
             .rounded(px(8.))
             .cursor_pointer()
-            .when(accent, |d| d.bg(Tint::new(template::ACCENT, 0.9).hsla()).text_color(Tint::new(0x101216, 1.0).hsla()))
+            .when(accent, |d| d.h(px(26.)).px(px(12.)).gap(px(5.)).bg(rgb(template::ACCENT)).text_color(rgb(0x06222E)).font_weight(FontWeight::SEMIBOLD))
             .when(!accent, |d| d.hover(move |s| s.bg(hover_bg(dark))))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
             .child(div().font_family(crate::icons::windows_theme_font_family()).text_size(px(self.tpl().icon)).child(glyph.to_string()))
             .child(crate::i18n::t(label))
+    }
+
+    /// A reading in edit mode: the real reading with a dashed outline around it, an eye and a cross on its corners, and a cover that is the
+    /// handle to drag it by (and the drop target when another reading is dropped on it).
+    fn edit_wrap(&self, w: Widget, zone: usize, el: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        let glow = Tint::new(template::ACCENT, 0.28).hsla();
+        let n = w as usize;
+        let hidden = zone == HIDDEN;
+        let r = self.tpl().chip.map_or(8.0, |c| c.radius) + 2.5;
+        let badge = |id: &'static str, glyph: &'static str, bg: u32, line: Hsla, text: f32| {
+            div()
+                .id((id, n))
+                .absolute()
+                .top(px(-7.))
+                .size(px(13.))
+                .rounded_full()
+                .bg(rgb(bg))
+                .border_1()
+                .border_color(line)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_size(px(text))
+                .text_color(rgb(0xFFFFFF))
+                .child(glyph)
+        };
+        let eye = badge("topbar-edit-eye", "\u{E7B3}", 0x2A2F3D, Tint::new(0xFFFFFF, 0.35).hsla(), 7.).left(px(-4.)).font_family(crate::icons::windows_theme_font_family()).on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(e) = this.edit.as_mut() {
+                e.place(w, if hidden { 2 } else { HIDDEN }, None);
+            }
+            cx.notify();
+        }));
+        let cross = badge("topbar-edit-x", "\u{00D7}", 0xC94B4B, rgb(0xFF9A9A).into(), 11.).right(px(-4.)).on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(e) = this.edit.as_mut() {
+                e.place(w, HIDDEN, None);
+            }
+            cx.notify();
+        }));
+        div()
+            .relative()
+            .flex_none()
+            .child(el)
+            .child(
+                div()
+                    .id(("topbar-edit-drag", n))
+                    .absolute()
+                    .top(px(-2.5))
+                    .left(px(-2.5))
+                    .right(px(-2.5))
+                    .bottom(px(-2.5))
+                    .rounded(px(r))
+                    .border(px(1.5))
+                    .border_dashed()
+                    .border_color(Tint::new(0xFFFFFF, 0.55).hsla())
+                    .cursor_grab()
+                    .occlude()
+                    .on_drag(WDrag(w), |d: &WDrag, _, _, cx| cx.new(|_| d.clone()))
+                    .drag_over::<WDrag>(move |s, _, _, _| s.bg(glow))
+                    .on_drop(cx.listener(move |this, d: &WDrag, _, cx| {
+                        if let Some(e) = this.edit.as_mut() {
+                            e.drop_on(d.0, zone, w);
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(eye)
+            .child(cross)
+            .into_any_element()
+    }
+
+    /// One zone of the bar in edit mode (the right one also holds the tray of hidden readings and Done).
+    fn edit_side(&self, zone: usize, cx: &mut Context<Self>) -> Div {
+        let tpl = self.tpl();
+        let dark = rf_win::accent::system_is_dark();
+        let list = self.edit.as_ref().map(|e| e.zones[zone].clone()).unwrap_or_default();
+        let spacer = |this: &Self, cx: &mut Context<Self>| this.edit_end(zone, cx).flex_1().min_w(px(0.));
+        let mut side = div().flex().items_center().gap(px(tpl.gap));
+        if zone != 1 {
+            side = side.flex_1().min_w_0();
+        }
+        if zone == 2 {
+            side = side.child(spacer(self, cx));
+        }
+        RIGHT_SIDE.store(zone == 2, Ordering::Relaxed);
+        for w in list {
+            let el = match self.widget(w) {
+                Some(el) => self.edit_wrap(w, zone, el, cx),
+                None => self.edit_chip(w, zone, cx),
+            };
+            side = side.child(el);
+            if demo_edit() && zone == 2 && w == Widget::Cpu {
+                // the mockup's drop line: 3 px wide, the bar's height, accent with a glow
+                side = side.child(div().flex_none().w(px(3.)).h(px(36.)).mx(px(-1.)).mt(px(-6.)).rounded(px(2.)).bg(rgb(template::ACCENT)).shadow(vec![BoxShadow { color: Tint::new(template::ACCENT, 0.9).hsla(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.) }]));
+            }
+        }
+        if zone == 0 {
+            side = side.child(spacer(self, cx));
+        } else if zone == 1 && self.edit.as_ref().is_some_and(|e| e.zones[1].is_empty()) {
+            side = side.child(self.edit_end(1, cx));
+        }
+        if zone == 2 {
+            let glow = Tint::new(template::ACCENT, 0.28).hsla();
+            let hidden: Vec<Widget> = self.edit.as_ref().map(|e| e.zones[HIDDEN].clone()).unwrap_or_default();
+            let chips: Vec<AnyElement> = hidden
+                .into_iter()
+                .map(|w| match self.widget(w) {
+                    Some(el) => self.edit_wrap(w, HIDDEN, el, cx),
+                    None => self.edit_chip(w, HIDDEN, cx),
+                })
+                .collect();
+            let tray = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .h(px(30.))
+                .px(px(8.))
+                .ml(px(6.))
+                .rounded(px(8.))
+                .border(px(1.5))
+                .border_dashed()
+                .border_color(Tint::new(0xFFFFFF, 0.4).hsla())
+                .bg(Tint::new(0x000000, 0.25).hsla())
+                .drag_over::<WDrag>(move |s, _, _, _| s.bg(glow))
+                .on_drop(cx.listener(|this, d: &WDrag, _, cx| {
+                    if let Some(e) = this.edit.as_mut() {
+                        e.place(d.0, HIDDEN, None);
+                    }
+                    cx.notify();
+                }))
+                .child(div().text_size(px(10.5)).text_color(look::text_secondary(dark).hsla()).child(crate::i18n::t("Gizli").to_uppercase()))
+                .children(chips);
+            let done = self.pill("topbar-edit-done", '\u{E73E}', "Bitti", true, |t, cx| t.finish_edit(true, cx), cx).ml(px(4.));
+            side = side.child(tray).child(done);
+            if !demo_edit() {
+                side = side.child(self.pill("topbar-edit-cancel", '\u{E711}', "İptal", false, |t, cx| t.finish_edit(false, cx), cx));
+            }
+        }
+        side
+    }
+
+    /// A reading lifted off the bar while it is dragged (the mockup's drag state): a lighter chip tilted 3 degrees, 5 % larger, with a deep
+    /// shadow and an accent ring. GPUI has no transform, so the body is painted as a rotated path behind the (upright) content.
+    fn lifted(&self, content: Option<AnyElement>, left: Pixels, top: Pixels) -> AnyElement {
+        lifted_chip(content.unwrap_or_else(|| div().into_any_element()), left, top)
     }
 
     fn finish_edit(&mut self, keep: bool, cx: &mut Context<Self>) {
@@ -858,14 +1068,18 @@ impl Render for TopBar {
         if premium() {
             // the bar fades in once when it starts (or when premium glass is switched on)
             // the mockup's pop: opacity 0, up 14 px, then the bar settles on a spring (stiffness 300, damping 22) over 0.9 s
+            // scale .9 -> 1: GPUI has no transform, so the bar is drawn in a box that grows around its centre by the same spring
             div()
                 .size_full()
                 .relative()
-                .child(el)
-                .with_animation("topbar-pop", Animation::new(Duration::from_millis(template::BAR_POP_MS)), |d, t| {
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().relative().child(el).with_animation("topbar-pop", Animation::new(Duration::from_millis(template::BAR_POP_MS)), |d, t| {
                     let s = template::bar_spring(t);
-                    d.top(px(-template::BAR_POP_PX * (1.0 - s))).opacity((t * 4.0).min(1.0))
-                })
+                    let sc = 0.9 + 0.1 * s;
+                    d.w(relative(sc)).h(relative(sc)).top(px(-template::BAR_POP_PX * (1.0 - s))).opacity((t * 4.0).min(1.0))
+                }))
                 .into_any_element()
         } else {
             el
@@ -898,30 +1112,10 @@ impl TopBar {
                 }),
             );
         if self.edit.is_some() {
-            let tray = div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(4.))
-                .child(self.icon("\u{E7B3}", None))
-                .children((0..self.edit.as_ref().map_or(0, |e| e.zones[HIDDEN].len())).map(|i| {
-                    let w = self.edit.as_ref().map(|e| e.zones[HIDDEN][i]).unwrap_or(Widget::Clock);
-                    self.edit_chip(w, HIDDEN, cx)
-                }))
-                .child(self.edit_end(HIDDEN, cx));
-            let done = self.pill("topbar-edit-done", '\u{E73E}', "Bitti", true, |t, cx| t.finish_edit(true, cx), cx);
-            let cancel = self.pill("topbar-edit-cancel", '\u{E711}', "İptal", false, |t, cx| t.finish_edit(false, cx), cx);
-            return root
-                .child(
-                    self.plate()
-                        .w_full()
-                        .child(self.edit_zone(0, cx))
-                        .child(self.edit_zone(1, cx))
-                        .child(self.edit_zone(2, cx))
-                        .child(tray)
-                        .child(div().flex().flex_none().items_center().gap(px(4.)).child(done).child(cancel)),
-                )
-                .into_any_element();
+            // the mockup's t6: the bar as it is, every reading in a dashed outline with an eye and a cross, the tray of hidden ones and Done
+            let plate = self.plate().w_full().pl(px(12.)).child(self.edit_side(0, cx)).child(self.edit_side(1, cx)).child(self.edit_side(2, cx));
+            let lift = demo_edit().then(|| self.lifted(self.widget(Widget::Net), px(1340.), px(14.)));
+            return root.relative().child(plate).children(lift).into_any_element();
         }
         if self.menu {
             let edit = self.pill(
