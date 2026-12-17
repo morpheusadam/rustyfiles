@@ -625,7 +625,8 @@ impl TopBar {
                 } else {
                     None
                 };
-                let parts = vec![self.icon("@bat", rgb).into_any_element(), self.value(24., format!("{pct}%"), rgb).into_any_element()];
+                // (the mockup's .bat is one span with a 4px gap between the icon and the number)
+                let parts = vec![div().flex().items_center().gap(px(4.)).child(self.icon("@bat", rgb)).child(self.value(24., format!("{pct}%"), rgb)).into_any_element()];
                 let tip = if charging { format!("{pct}% - {}", t!("Şarj oluyor")) } else { format!("{pct}%") };
                 self.reading("topbar-battery", parts, tip, None)
             }
