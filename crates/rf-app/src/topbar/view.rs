@@ -897,7 +897,7 @@ impl TopBar {
                 .flex_none()
                 .items_center()
                 .gap(px(4.))
-                .child(self.icon('\u{E7B3}', None))
+                .child(self.icon("\u{E7B3}", None))
                 .children((0..self.edit.as_ref().map_or(0, |e| e.zones[HIDDEN].len())).map(|i| {
                     let w = self.edit.as_ref().map(|e| e.zones[HIDDEN][i]).unwrap_or(Widget::Clock);
                     self.edit_chip(w, HIDDEN, cx)
